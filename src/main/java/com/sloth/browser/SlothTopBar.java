@@ -3,6 +3,7 @@ package com.sloth.browser;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -19,45 +20,28 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * The top bar: a search field first, then the tabs and the menu.
+ * The bottom pill: Back, the address to edit, the tabs, and the sheet.
  *
- * <p>Three controls, not seven. The field is the widest thing on the screen because it is the
- * thing you use most, and reload lives inside it, at the end, where a browser's address field
- * usually keeps it. Back and forward are in the drawer and on a sideways swipe across the
- * field; the tab count opens the strip of tabs and the menu opens the whole drawer.</p>
- *
- * <p>The bar only builds views and reports what was asked. Everything that touches the browser
- * goes through {@link Host}, so the shell stays the one place that knows the app.</p>
+ * <p>This is the thumb bar. Page identity, security and reload live on the top identity
+ * bar, so this one stays uncluttered. Tap the field to type; tap the count or the menu
+ * to open the sheet; swipe up on the pill for the same thing.</p>
  */
 final class SlothTopBar {
 
-    /** What the bar needs from the shell. */
     interface Host {
-        /** Navigate to, or search for, what the field holds. */
         void go(EditText field);
 
-        /** The tab count was tapped: show the tabs. */
+        void back();
+
         void showTabs();
 
-        /** The tab count was held: the browser's own switcher, if it has one. */
         boolean showSwitcher();
 
-        /** The menu was tapped: the whole drawer. */
         void showMenu();
 
-        void reload();
-
-        /** Reload was held, or tapped while the page loads: stop loading. */
-        boolean stop();
-
-        /** The padlock was tapped: the site's own information. */
-        void siteInfo();
-
-        /** A sideways swipe along the field; +1 is the next tab. */
         void switchTab(int direction);
     }
 
-    /** Sideways travel that counts as a tab swipe on the field. */
     static final int SWIPE_DP = 56;
 
     private final Activity activity;
@@ -65,18 +49,14 @@ final class SlothTopBar {
     private final LinearLayout row;
     private LinearLayout pill;
     private GradientDrawable pillBg;
-    private SlothIcons siteIcon;
     private EditText field;
     private View clear;
-    private View reload;
-    private SlothIcons reloadIcon;
-    private View progressLine;
-    private boolean loading;
-    /** The page's real address. The field shows only its site until you tap in to edit it. */
     private String raw = "";
     private TextView countFace;
     private View countButton;
     private View menu;
+    private View back;
+    private boolean sheetOpen;
 
     SlothTopBar(Activity activity, Host host) {
         this.activity = activity;
@@ -85,16 +65,31 @@ final class SlothTopBar {
         row.setTag("bar");
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), 0, dp(4), 0);
-        // the surface owns the only fill; a bar with its own would be a box inside a box
+        row.setPadding(dp(10), dp(6), dp(10), dp(8));
         row.setBackground(null);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         row.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(56), Gravity.TOP));
-        row.addView(buildField(), new LinearLayout.LayoutParams(0, dp(48), 1f));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(68), Gravity.BOTTOM));
+
+        back = iconButton(SlothIcons.Kind.BACK, "Back", 20);
+        back.setTag("bar-back");
+        back.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.back();
+            }
+        });
+        row.addView(back, new LinearLayout.LayoutParams(dp(48), dp(52)));
+
+        LinearLayout.LayoutParams fieldLp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        fieldLp.leftMargin = dp(4);
+        fieldLp.rightMargin = dp(4);
+        row.addView(buildField(), fieldLp);
+
         countButton = buildCount();
-        LinearLayout.LayoutParams countLp = new LinearLayout.LayoutParams(dp(48), dp(48));
-        countLp.leftMargin = dp(4);
-        row.addView(countButton, countLp);
+        row.addView(countButton, new LinearLayout.LayoutParams(dp(48), dp(52)));
+
         menu = iconButton(SlothIcons.Kind.MENU, "Menu", 22);
         menu.setTag("bar-menu");
         menu.setOnClickListener(new View.OnClickListener() {
@@ -103,7 +98,8 @@ final class SlothTopBar {
                 host.showMenu();
             }
         });
-        row.addView(menu, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        describeMenu(false);
+        row.addView(menu, new LinearLayout.LayoutParams(dp(48), dp(52)));
     }
 
     View view() {
@@ -118,11 +114,6 @@ final class SlothTopBar {
         return pill;
     }
 
-    /**
-     * The page's address, from the browser. While the field is idle it shows the site alone -
-     * {@code example.org}, not {@code https://www.example.org/a/b?c} - and the whole address comes
-     * back the moment you tap in. A field being typed in is never written over.
-     */
     void showAddress(String url) {
         raw = url == null ? "" : url.trim();
         if (!field.hasFocus()) {
@@ -130,25 +121,18 @@ final class SlothTopBar {
             if (!shown.contentEquals(field.getText())) {
                 field.setText(shown);
             }
-            describeSite(raw);
+            describeField();
         }
     }
 
-    /** The page's address as the browser last reported it, whatever is being typed. */
     String pageAddress() {
         return raw;
     }
 
-    /** The real address, or what is being typed: never the shortened form. */
     String address() {
         return field.hasFocus() ? String.valueOf(field.getText()) : raw;
     }
 
-    /**
-     * The site part of an address, the way phone browsers show it at rest: no scheme, no
-     * "www.", no path. Anything that is not an address - a search phrase, about:blank - is
-     * shown as it is. Whether the connection is secure is said by the padlock, not the text.
-     */
     static String display(String url) {
         String value = url == null ? "" : url.trim();
         String lower = value.toLowerCase(java.util.Locale.UK);
@@ -183,103 +167,37 @@ final class SlothTopBar {
         return menu;
     }
 
-    View reloadButton() {
-        return reload;
+    View backButton() {
+        return back;
     }
 
-    SlothIcons siteIcon() {
-        return siteIcon;
-    }
-
-    boolean loading() {
-        return loading;
-    }
-
-    /** A load began or ended: reload becomes Stop while it runs, and the line shows. */
-    void setLoading(boolean now) {
-        if (loading == now) {
-            return;
-        }
-        loading = now;
-        reloadIcon.kind(now ? SlothIcons.Kind.CLOSE : SlothIcons.Kind.RELOAD);
-        reload.setContentDescription(now ? "Stop loading" : "Reload");
-        if (now) {
-            progressLine.animate().cancel();
-            progressLine.setAlpha(1f);
-            progressLine.setScaleX(0.05f);
-            progressLine.setVisibility(View.VISIBLE);
-        } else {
-            // finish the line, then let it go: a load that ends at 60% still ended
-            progressLine.setScaleX(1f);
-            progressLine.setVisibility(View.GONE);
+    void setSheetOpen(boolean open) {
+        sheetOpen = open;
+        describeMenu(open);
+        if (countButton != null) {
+            countButton.setStateDescription(open ? "Tabs showing" : "Tabs hidden");
         }
     }
 
-    /**
-     * Show a load exactly as it stands: used when the session on screen changes, since the
-     * other tab may be less far along than the line was.
-     */
-    void showLoad(boolean now, int percent) {
-        setLoading(now);
-        if (now) {
-            progressLine.setScaleX(Math.max(0.05f, Math.min(1f, percent / 100f)));
-        }
-    }
-
-    /** How far the load has got, 0-100. Never moves backwards within one load. */
-    void setProgress(int percent) {
-        if (!loading) {
-            return;
-        }
-        float fraction = Math.max(0.05f, Math.min(1f, percent / 100f));
-        if (fraction > progressLine.getScaleX()) {
-            progressLine.setScaleX(fraction);
-        }
-    }
-
-    /** Every control, for the shell's fade and its accessibility checks. */
     View[] controls() {
-        return new View[]{pill, countButton, menu};
+        return new View[]{back, pill, countButton, menu};
     }
 
-    /** The count on the tab button, said in words for TalkBack. */
     void setTabCount(int count) {
-        // two digits fit the square; past that the number stops being information
         String shown = count > 99 ? "99+" : String.valueOf(Math.max(0, count));
         if (!shown.contentEquals(countFace.getText())) {
             countFace.setText(shown);
         }
         countButton.setContentDescription((count == 1 ? "1 tab" : count + " tabs")
                 + ". Show the tabs");
+        countButton.setStateDescription(sheetOpen ? "Tabs showing" : "Tabs hidden");
     }
 
-    /* ------------------------------------------------------------------- pill */
-    /**
-     * The field and, along its bottom edge, the page's loading progress. The line is a scale,
-     * not a width: a load reports many times a second, and a layout per report would be paid by
-     * the page underneath.
-     */
     private View buildField() {
         FrameLayout frame = new FrameLayout(activity);
         frame.setTag("address-pill");
         frame.addView(buildPill(), new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        progressLine = new View(activity);
-        progressLine.setTag("progress-line");
-        GradientDrawable line = new GradientDrawable();
-        line.setCornerRadius(dp(2));
-        line.setColor(SlothTheme.accent());
-        progressLine.setBackground(line);
-        progressLine.setPivotX(0f);
-        progressLine.setScaleX(0f);
-        progressLine.setVisibility(View.GONE);
-        progressLine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        FrameLayout.LayoutParams lineLp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM);
-        lineLp.leftMargin = dp(18);
-        lineLp.rightMargin = dp(18);
-        lineLp.bottomMargin = dp(1);
-        frame.addView(progressLine, lineLp);
         return frame;
     }
 
@@ -287,33 +205,24 @@ final class SlothTopBar {
         pill = new LinearLayout(activity);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(dp(4), 0, dp(2), 0);
+        pill.setPadding(dp(12), 0, dp(4), 0);
         pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp(22));
+        pillBg.setCornerRadius(dp(26));
         pillBg.setColor(SlothTheme.field());
-        pillBg.setStroke(Math.max(1, dp(1)), SlothTheme.lineAt(0x2E));
+        pillBg.setStroke(Math.max(1, dp(1)), SlothTheme.hairline(0x44));
         pill.setBackground(pillBg);
-
-        siteIcon = SlothIcons.of(activity, SlothIcons.Kind.SEARCH, 18, SlothTheme.muted());
-        siteIcon.setTag("site-icon");
-        siteIcon.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                host.siteInfo();
-            }
-        });
-        // a 48 dp box for the finger, the mark drawn at the 36 dp it always was
-        siteIcon.setPadding(dp(6), dp(6), dp(6), dp(6));
-        pill.addView(siteIcon, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        pill.setElevation(dp(10));
+        if (Build.VERSION.SDK_INT >= 28) {
+            pill.setOutlineAmbientShadowColor(0x66000000);
+            pill.setOutlineSpotShadowColor(0x88000000);
+        }
 
         field = new EditText(activity);
         field.setTag("address");
         field.setSingleLine(true);
-        // the bar is a fixed height: its text follows the phone's text size up to 1.3x, and
-        // stops there so the address is not cut to a few letters
         field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, cappedSp(15f));
         field.setTextColor(SlothTheme.ink());
-        field.setHintTextColor(SlothTheme.dim());
+        field.setHintTextColor(SlothTheme.muted());
         field.setHint("Search or open");
         field.setContentDescription("Search or open");
         field.setBackground(null);
@@ -336,30 +245,6 @@ final class SlothTopBar {
         });
         pill.addView(clear, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
-        reload = iconButton(SlothIcons.Kind.RELOAD, "Reload", 18);
-        reload.setTag("bar-reload");
-        reloadIcon = (SlothIcons) ((ViewGroup) reload).getChildAt(0);
-        reload.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                // while the page loads this is Stop: the control at the end of a loading field
-                // is the one people reach for when a page hangs
-                if (loading) {
-                    host.stop();
-                } else {
-                    host.reload();
-                }
-            }
-        });
-        reload.setLongClickable(true);
-        reload.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override
-            public boolean onLongClick(View v) {
-                return host.stop();
-            }
-        });
-        pill.addView(reload, new LinearLayout.LayoutParams(dp(48), dp(48)));
-
         field.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
             public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
@@ -367,8 +252,6 @@ final class SlothTopBar {
                 if (typed == null || typed.toString().trim().length() == 0) {
                     return false;
                 }
-                // sent first, while the field still holds every character typed: letting go of
-                // focus puts the short form back in the field
                 raw = typed.toString().trim();
                 host.go(field);
                 field.clearFocus();
@@ -379,7 +262,6 @@ final class SlothTopBar {
         field.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override
             public void onFocusChange(View v, boolean hasFocus) {
-                // tap in: the whole address, selected, ready to replace; leave: the site again
                 String wanted = hasFocus ? raw : display(raw);
                 if (!wanted.contentEquals(field.getText())) {
                     field.setText(wanted);
@@ -388,8 +270,9 @@ final class SlothTopBar {
                     field.selectAll();
                 }
                 pillBg.setStroke(Math.max(1, dp(hasFocus ? 2 : 1)),
-                        hasFocus ? SlothTheme.accent() : SlothTheme.lineAt(0x2E));
+                        hasFocus ? SlothTheme.accent() : SlothTheme.hairline(0x44));
                 showEditing(hasFocus);
+                describeField();
             }
         });
         field.addTextChangedListener(new android.text.TextWatcher() {
@@ -398,7 +281,6 @@ final class SlothTopBar {
 
             public void onTextChanged(CharSequence s, int a, int b, int c) {
                 showEditing(field.hasFocus());
-                describeSite(field.hasFocus() ? (s == null ? "" : s.toString()) : raw);
             }
 
             public void afterTextChanged(android.text.Editable s) {
@@ -410,8 +292,6 @@ final class SlothTopBar {
                 return copy(address());
             }
         });
-        // a sideways swipe along the field walks the tabs; until the field has focus it is a
-        // label, and a label can be swiped
         pill.setOnTouchListener(new View.OnTouchListener() {
             private float downX, downY;
             private boolean swiped;
@@ -440,60 +320,65 @@ final class SlothTopBar {
                 }
             }
         });
-        describeSite("");
+        describeField();
         return pill;
     }
 
-    /** While typing, the clear control replaces reload: one control at the end, never two. */
     private void showEditing(boolean editing) {
         boolean typed = field.getText() != null && field.getText().length() > 0;
         clear.setVisibility(editing && typed ? View.VISIBLE : View.GONE);
-        reload.setVisibility(editing ? View.GONE : View.VISIBLE);
-    }
-
-    /**
-     * The icon at the start of the field. A search phrase gets a magnifier - a padlock there
-     * would claim a security state for a page that does not exist yet. An address gets the
-     * padlock, ink when the connection is encrypted and amber when it is not, and the words
-     * say which.
-     */
-    private void describeSite(String text) {
-        boolean address = SlothShell.looksLikeAddress(text);
-        siteIcon.kind(address ? SlothIcons.Kind.LOCK : SlothIcons.Kind.SEARCH);
-        siteIcon.setClickable(address);
-        siteIcon.setFocusable(address);
-        if (!address) {
-            siteIcon.tint(SlothTheme.muted());
-            siteIcon.setContentDescription("Search");
-            return;
+        int extra = editing ? View.GONE : View.VISIBLE;
+        if (back != null) {
+            back.setVisibility(extra);
         }
-        boolean secure = secure(text, field != null && field.hasFocus());
-        siteIcon.tint(secure ? SlothTheme.dim() : 0xFFE2A05A);
-        siteIcon.setContentDescription(secure
-                ? "Site settings, secure connection"
-                : "Site settings, not a secure address");
+        if (countButton != null) {
+            countButton.setVisibility(extra);
+        }
+        if (menu != null) {
+            menu.setVisibility(extra);
+        }
     }
 
-    /** {@link #secure(String, boolean)} for a page that is showing. */
+    static boolean schemeKnown(String url) {
+        String u = url == null ? "" : url.trim().toLowerCase(java.util.Locale.UK);
+        return u.startsWith("https://") || u.startsWith("http://") || u.startsWith("about:");
+    }
+
     static boolean secure(String url) {
         return secure(url, false);
     }
 
     /**
-     * Whether the padlock says the connection is secure. {@code https} and {@code about:}
-     * are; an explicit {@code http} address is not. The browser's own field drops the
-     * scheme once a page is showing, so a host on its own is that display, not a typed
-     * insecure address - while it is being typed there is no page yet to vouch for.
+     * Whether the connection is secure. Only a reported scheme can say so.
+     * A host on its own is not a claim of safety.
      */
     static boolean secure(String url, boolean editing) {
         String u = url == null ? "" : url.trim().toLowerCase(java.util.Locale.UK);
-        if (u.length() == 0 || u.startsWith("https://") || u.startsWith("about:")) {
-            return true;
+        return u.startsWith("https://") || u.startsWith("about:");
+    }
+
+    private void describeField() {
+        if (field == null) {
+            return;
         }
-        if (u.startsWith("http://")) {
-            return false;
+        if (field.hasFocus()) {
+            field.setContentDescription("Search or open");
+            return;
         }
-        return !editing && SlothShell.looksLikeAddress(u);
+        String shown = display(raw);
+        if (shown.length() == 0) {
+            field.setContentDescription("Search or open");
+            return;
+        }
+        field.setContentDescription(shown + ". Double tap to edit the address");
+    }
+
+    private void describeMenu(boolean open) {
+        if (menu == null) {
+            return;
+        }
+        menu.setContentDescription(open ? "Close the sheet" : "Menu");
+        menu.setStateDescription(open ? "Sheet open" : "Sheet closed");
     }
 
     private boolean copy(CharSequence value) {
@@ -523,15 +408,9 @@ final class SlothTopBar {
             }
         } catch (Throwable ignored) {
             SlothLog.swallow("SlothTopBar.hideKeyboard", ignored);
-            // the keyboard stays up; the page still loads
         }
     }
 
-    /* ------------------------------------------------------------------ count */
-    /**
-     * The tab count: the number inside a drawn rounded square, the shape every phone browser
-     * uses for "your tabs", so it reads without a word beside it.
-     */
     private View buildCount() {
         FrameLayout button = new FrameLayout(activity);
         button.setTag("tab-count");
@@ -544,7 +423,6 @@ final class SlothTopBar {
         frame.setStroke(dp(2), SlothTheme.ink());
         box.setBackground(frame);
         countFace = new TextView(activity);
-        // the number sits in a drawn square of fixed size; the count is spoken in full anyway
         countFace.setTextSize(TypedValue.COMPLEX_UNIT_DIP, cappedSp(12f));
         countFace.setTextColor(SlothTheme.ink());
         countFace.setTypeface(countFace.getTypeface(), android.graphics.Typeface.BOLD);
@@ -575,8 +453,6 @@ final class SlothTopBar {
         return button;
     }
 
-    /* ------------------------------------------------------------------ utils */
-    /** A 44 dp round control around a drawn icon. The icon is decoration; the button speaks. */
     private View iconButton(SlothIcons.Kind kind, String label, int iconDp) {
         FrameLayout button = new FrameLayout(activity);
         button.setContentDescription(label);
@@ -594,7 +470,7 @@ final class SlothTopBar {
                 new android.graphics.drawable.StateListDrawable();
         GradientDrawable pressed = new GradientDrawable();
         pressed.setShape(GradientDrawable.OVAL);
-        pressed.setColor(SlothTheme.lineAt(0x22));
+        pressed.setColor(SlothTheme.lineAt(0x33));
         GradientDrawable idle = new GradientDrawable();
         idle.setShape(GradientDrawable.OVAL);
         idle.setColor(0);
@@ -603,7 +479,6 @@ final class SlothTopBar {
         return states;
     }
 
-    /** A size in sp, scaled with the phone's text size but no further than 1.3x, in dp. */
     private float cappedSp(float sp) {
         float scale = activity.getResources().getConfiguration().fontScale;
         return sp * Math.min(1.3f, Math.max(0.85f, scale));

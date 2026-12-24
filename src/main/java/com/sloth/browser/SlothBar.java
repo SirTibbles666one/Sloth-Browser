@@ -119,7 +119,8 @@ public class SlothBar extends LinearLayout {
                     // this instant, or a one-sample flick is diluted by the time spent
                     // crossing the slop and never counts as a flick
                     lastT = e.getEventTime();
-                    listener.onDragStart(downY, carry);
+                    // swipe up opens the bottom sheet: report opening travel as positive
+                    listener.onDragStart(downY, -carry);
                     return true;
                 }
                 return false;
@@ -152,12 +153,12 @@ public class SlothBar extends LinearLayout {
                 }
                 if (!dragging && Math.abs(dy) > slop && Math.abs(dy) > dx * CLAIM_RATIO) {
                     dragging = true;
-                    listener.onDragStart(e.getY(), dy);
+                    listener.onDragStart(e.getY(), -dy);
                     downY = e.getY();
                     dy = 0;
                 }
                 if (dragging) {
-                    listener.onDrag(dy);
+                    listener.onDrag(-dy);
                 }
                 lastY = e.getY();
                 lastT = e.getEventTime();
@@ -165,7 +166,7 @@ public class SlothBar extends LinearLayout {
             }
             case MotionEvent.ACTION_UP:
                 if (dragging) {
-                    listener.onRelease(velocity(e.getY(), e.getEventTime()));
+                    listener.onRelease(-velocity(e.getY(), e.getEventTime()));
                 } else if (!moved) {
                     // a tap on bare bar: the same thing the tab count does
                     listener.onTap();

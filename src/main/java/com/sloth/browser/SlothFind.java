@@ -65,7 +65,8 @@ final class SlothFind {
         final EditText field = new EditText(activity);
         field.setSingleLine(true);
         field.setHint("Find in page");
-        field.setTextSize(15f);
+        field.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f);
+        field.setMinHeight(pixels(activity, 48));
         field.setTextColor(SlothTheme.ink());
         field.setHintTextColor(SlothTheme.muted());
         field.setBackground(null);
@@ -79,7 +80,7 @@ final class SlothFind {
         final View next = step(activity, SlothIcons.Kind.FORWARD, 90f, "Next match");
 
         final TextView count = new TextView(activity);
-        count.setTextSize(12f);
+        count.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
         count.setTextColor(SlothTheme.muted());
         count.setPadding(pixels(activity, 8), 0, pixels(activity, 8), 0);
         count.setTag("find-count");

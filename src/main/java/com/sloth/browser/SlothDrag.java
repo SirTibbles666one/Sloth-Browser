@@ -76,7 +76,7 @@ final class SlothDrag implements View.OnTouchListener {
                 // is why a drag on the strip moved the sheet by one step and then stopped
                 total += step;
                 if (listener != null) {
-                    listener.onDrag(total);
+                    listener.onDrag(-total);
                 }
                 return true;
             }
@@ -90,7 +90,7 @@ final class SlothDrag implements View.OnTouchListener {
                     float velocity = cancelled ? 0f : (event.getY() - lastY) / dt;
                     dragging = false;
                     if (listener != null) {
-                        listener.onRelease(velocity);
+                        listener.onRelease(-velocity);
                     }
                     return true;
                 }

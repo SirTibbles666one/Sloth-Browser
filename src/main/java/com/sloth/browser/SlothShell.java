@@ -158,8 +158,13 @@ public final class SlothShell {
     private static final java.util.ArrayList<View> chromeViews = new java.util.ArrayList<>();
     /** 1 when collapsed, →0 as the drawer takes over the surface. */
     private static float chromeFade = 1f;
-    /** The search-first bar: field, tab count, menu. */
+    /** The bottom pill: Back, address, tabs, sheet. */
     private static SlothTopBar topBar;
+    /** The slim top bar: page identity, security, load. */
+    private static SlothIdentityBar identityBar;
+    /** False while the window is paused, so the tick does not run in the background. */
+    private static boolean uiActive = true;
+    private static android.app.Application.ActivityLifecycleCallbacks life;
     /** The drawer's first seat: one row of tabs. */
     private static SlothStrip strip;
     /** Swatches for every palette; the chip opens this instead of cycling ten times. */
@@ -266,16 +271,12 @@ public final class SlothShell {
      * Try the binding, then the tag, then infer the parent of the chip-tagged views.
      */
     static ViewGroup resolveStrip(Activity activity) {
-        View binding = resolve(activity, "slotTabs");
-        if (binding instanceof ViewGroup && ((ViewGroup) binding).getChildCount() > 0) {
-            return (ViewGroup) binding;
-        }
         View root = activity.getWindow().getDecorView();
         View tagged = byTagDeep(root, "tab-squares");
-        if (tagged instanceof ViewGroup && ((ViewGroup) tagged).getChildCount() > 0) {
+        if (tagged instanceof ViewGroup && tabChipCount((ViewGroup) tagged) > 0) {
             return (ViewGroup) tagged;
         }
-        // last resort: whichever container holds the views the app tags "tab"
+        // whichever container holds the views the app tags "tab"
         java.util.Map<ViewGroup, Integer> counts = new java.util.HashMap<>();
         collectTagParents(root, "tab", counts);
         ViewGroup best = null;
@@ -286,7 +287,25 @@ public final class SlothShell {
                 bestCount = e.getValue();
             }
         }
-        return best;
+        if (best != null) {
+            return best;
+        }
+        View binding = resolve(activity, "slotTabs");
+        if (binding instanceof ViewGroup && tabChipCount((ViewGroup) binding) > 0) {
+            return (ViewGroup) binding;
+        }
+        return binding instanceof ViewGroup ? (ViewGroup) binding : null;
+    }
+
+    /** How many of this group's children are the browser's own tab chips. */
+    private static int tabChipCount(ViewGroup group) {
+        int n = 0;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            if ("tab".equals(group.getChildAt(i).getTag())) {
+                n++;
+            }
+        }
+        return n;
     }
 
     private static void collectTagParents(View view, String tag, java.util.Map<ViewGroup, Integer> counts) {
@@ -404,9 +423,11 @@ public final class SlothShell {
                     return; // the shell that started this is gone
                 }
                 try {
-                    work.run();
+                    if (uiActive) {
+                        work.run();
+                    }
                 } finally {
-                    if (loops.contains(this)) {
+                    if (loops.contains(this) && uiActive) {
                         MAIN.postDelayed(this, ms);
                     }
                 }
@@ -414,6 +435,28 @@ public final class SlothShell {
         };
         loops.add(tick);
         MAIN.postDelayed(tick, ms);
+    }
+
+    /** Stop posting loops while the window is in the background, and start them again after. */
+    static void setUiActive(boolean active) {
+        if (uiActive == active) {
+            return;
+        }
+        uiActive = active;
+        if (!active) {
+            for (Runnable loop : loops) {
+                MAIN.removeCallbacks(loop);
+            }
+            return;
+        }
+        for (Runnable loop : loops) {
+            MAIN.post(loop);
+        }
+        tick();
+    }
+
+    static boolean uiActiveForTest() {
+        return uiActive;
     }
 
     /** Stop every repeating loop. Called when a shell is replaced, so tiles do not outlive it. */
@@ -463,6 +506,7 @@ public final class SlothShell {
         board = null;
         scroller = null;
         topBar = null;
+        identityBar = null;
         strip = null;
         barView = null;
         barWrapView = null;
@@ -519,11 +563,17 @@ public final class SlothShell {
         syncPosted = false;
         synced = "";
         owner = null;
+        uiActive = true;
+        if (life != null) {
+            life = null;
+        }
     }
 
     public static void own(final Activity activity) {
         long buildStarted = android.os.SystemClock.elapsedRealtimeNanos();
         try {
+            setUiActive(true);
+            uiActive = true;
             SlothTheme.load(activity);
             // what went wrong in the last session is worth reading in this one
             SlothLog.attach(activity);
@@ -573,7 +623,10 @@ public final class SlothShell {
 
             FrameLayout surface = buildSurface(activity);
             buildStatusScrim(activity, root);
+            identityBar = new SlothIdentityBar(activity, identityHost(activity), statusInset);
+            root.addView(identityBar.view());
             root.addView(surface);
+            watchLifecycle(activity);
             // the scene sits behind the whole panel, so the bar and the drawer are the
             // same colour at the join - the seam was the sky showing only under the drawer
             backdropView = new SlothBackdrop(activity);
@@ -590,10 +643,11 @@ public final class SlothShell {
 
             final SlothBar.Listener shellDrag = sheetGesture(activity);
             SlothBar barWrap = buildBar(activity, shellDrag);
-            column.addView(barWrap);
             drawer = buildDrawer(activity, shellDrag);
             sheet = new SlothSheet(drawer, sheetHost(activity));
+            // the sheet grows up from the pill, never down from the top of the screen
             column.addView(drawer);
+            column.addView(barWrap);
             buildPages(activity, root);
             seatSurface(activity, surface, barWrap);
 
@@ -668,9 +722,9 @@ public final class SlothShell {
     }
 
     /**
-     * The top bar, wrapped in the view that drags it. No handle and no scrim: the bar is the
-     * affordance. SlothBar intercepts only once the gesture is unmistakably vertical, so taps
-     * on the address field and sideways swipes still belong to the children.
+     * The bottom pill, wrapped in the view that drags the sheet. SlothBar intercepts only
+     * once the gesture is unmistakably vertical, so taps on the address field and sideways
+     * swipes still belong to the children. A swipe up opens the sheet.
      */
     private static SlothBar buildBar(Activity activity, SlothBar.Listener shellDrag) {
         topBar = new SlothTopBar(activity, barHost(activity));
@@ -684,9 +738,73 @@ public final class SlothShell {
         barWrap.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         barWrap.setListener(new SlothLabel(shellDrag, "bar"));
-        // no rule between the bar and the dashboard: a divider is the cheapest way to
-        // say "two things", which is the opposite of what this surface is
         return barWrap;
+    }
+
+    private static SlothIdentityBar.Host identityHost(final Activity activity) {
+        return new SlothIdentityBar.Host() {
+            @Override
+            public void reload() {
+                tap(activity, "btnReload");
+            }
+
+            @Override
+            public boolean stop() {
+                return SlothShell.stop(activity);
+            }
+
+            @Override
+            public void siteInfo() {
+                tap(activity, "pageInfo");
+            }
+        };
+    }
+
+    private static void watchLifecycle(final Activity activity) {
+        if (life != null || activity.getApplication() == null) {
+            return;
+        }
+        life = new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityCreated(Activity a, android.os.Bundle b) {
+            }
+
+            @Override
+            public void onActivityStarted(Activity a) {
+            }
+
+            @Override
+            public void onActivityResumed(Activity a) {
+                if (a == owner) {
+                    setUiActive(true);
+                }
+            }
+
+            @Override
+            public void onActivityPaused(Activity a) {
+                if (a == owner) {
+                    setUiActive(false);
+                }
+            }
+
+            @Override
+            public void onActivityStopped(Activity a) {
+            }
+
+            @Override
+            public void onActivitySaveInstanceState(Activity a, android.os.Bundle b) {
+            }
+
+            @Override
+            public void onActivityDestroyed(Activity a) {
+            }
+        };
+        try {
+            activity.getApplication().registerActivityLifecycleCallbacks(life);
+        } catch (Throwable t) {
+            SlothLog.swallow("SlothShell.watchLifecycle", t);
+            life = null;
+        }
     }
 
     /**
@@ -697,8 +815,13 @@ public final class SlothShell {
         FrameLayout sheet = new FrameLayout(activity);
         sheet.setTag("drawer");
         sheetView = sheet;
-        sheet.setBackground(null);
+        GradientDrawable sheetBg = new GradientDrawable();
+        sheetBg.setColor(SlothTheme.surface());
+        float radius = dp(activity, 22);
+        sheetBg.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        sheet.setBackground(sheetBg);
         sheet.setClipToOutline(true);
+        sheet.setElevation(dp(activity, 12));
         // the phone's navigation bar sits at the bottom of the screen; the drawer
         // keeps its footer above it instead of letting the buttons sit underneath
         sheet.setPadding(0, 0, 0, navInset(activity));
@@ -825,16 +948,19 @@ public final class SlothShell {
     private static void seatSurface(Activity activity, FrameLayout surface, SlothBar barWrap) {
         // the first seat is exactly the strip: one 44 dp row of tabs and its breathing room
         peekPx = dp(activity, 64);
-        surface.setPadding(0, dp(activity, 8) + statusInset, 0, 0);
+        int bottom = navInset(activity) + dp(activity, 8);
+        surface.setPadding(0, 0, 0, bottom);
         View bar = barView;
         int barHeight = bar != null && bar.getLayoutParams() != null
                 && bar.getLayoutParams().height > 0
-                ? bar.getLayoutParams().height : dp(activity, 56);
+                ? bar.getLayoutParams().height : dp(activity, 68);
         barWrap.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, barHeight));
-        // the surface is exactly the bar until the drawer grows it: never a wrap, which
-        // would measure the backdrop against the whole window
-        surfaceBarPx = barHeight + dp(activity, 8) + statusInset;
+        // the surface is exactly the pill until the sheet grows it
+        surfaceBarPx = barHeight + bottom;
+        if (identityBar != null) {
+            identityBar.setStatusInset(statusInset);
+        }
         placeFind();
         applySurfaceHeight(activity, 0);
     }
@@ -880,7 +1006,7 @@ public final class SlothShell {
                 if (!open) {
                     leaveSettings(activity);
                 }
-                // a tap on the bar is the drawer's front door: the strip of tabs first
+                // a tap on the pill is the sheet's front door: the strip of tabs first
                 animateTo(activity, open ? 0 : peekPx);
             }
         };
@@ -943,6 +1069,8 @@ public final class SlothShell {
         root.addView(findBar, findLp);
         findBar.setVisibility(View.GONE);
         diagPage = SlothDiag.page(activity);
+        diagPage.setPadding(0, 0, 0, Math.max(bottomChromePx(activity),
+                dp(activity, 88) + navInset(activity)));
         root.addView(diagPage, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         diagPage.setVisibility(View.GONE);
@@ -977,7 +1105,7 @@ public final class SlothShell {
         gripBar.setOnTouchListener(new SlothDrag(new SlothLabel(shellDrag, "grip")));
         final FrameLayout.LayoutParams gripLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 30));
-        gripLp.gravity = Gravity.BOTTOM;
+        gripLp.gravity = Gravity.TOP;
         gripBar.setVisibility(View.GONE);
         gripWell.setLayoutParams(gripLp);
         return gripWell;
@@ -1012,11 +1140,12 @@ public final class SlothShell {
         int bottomRadius = dp(activity, 26);
         slab.setCornerRadii(new float[]{topRadius, topRadius, topRadius, topRadius,
                 bottomRadius, bottomRadius, bottomRadius, bottomRadius});
-        surface.setBackground(slab);
+        surface.setBackground(null);
+        surface.setClipToOutline(false);
         surfaceView = surface;
         FrameLayout.LayoutParams surfaceLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP);
+                Gravity.BOTTOM);
         // the same inset at every height: one card that grows, never a bar that becomes a
         // sheet. The margins are the only thing that makes a floating panel read as
         // floating, and they do not change as it opens.
@@ -1053,10 +1182,23 @@ public final class SlothShell {
         for (String name : CHROME) {
             collapse(activity, name);
         }
+        hideAppTabs(activity);
         if (!settingsOpen) {
             for (String name : PANEL) {
                 collapse(activity, name);
             }
+        }
+    }
+
+    /** The app's own tab strip is mirrored in the sheet: it must not sit under the identity bar. */
+    private static void hideAppTabs(Activity activity) {
+        View strip = resolve(activity, "slotTabs");
+        if (strip != null) {
+            collapseView(strip);
+        }
+        View tagged = byTagDeep(activity.getWindow().getDecorView(), "tab-squares");
+        if (tagged != null) {
+            collapseView(tagged);
         }
     }
 
@@ -2167,8 +2309,9 @@ public final class SlothShell {
         if (findBar != null && surfaceBarPx > 0
                 && findBar.getLayoutParams() instanceof FrameLayout.LayoutParams) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) findBar.getLayoutParams();
-            if (lp.topMargin != surfaceBarPx) {
-                lp.topMargin = surfaceBarPx;
+            int under = owner != null ? topChromePx(owner) : statusInset + 50;
+            if (lp.topMargin != under) {
+                lp.topMargin = under;
                 findBar.setLayoutParams(lp);
             }
         }
@@ -2206,6 +2349,10 @@ public final class SlothShell {
                 surfaceView.setVisibility(want);
                 SlothLog.note(showing ? "stepped aside for first run" : "first run is over");
             }
+        }
+        if (identityBar != null && identityBar.view().getVisibility()
+                != (showing ? View.GONE : View.VISIBLE)) {
+            identityBar.view().setVisibility(showing ? View.GONE : View.VISIBLE);
         }
         if (showing && drawer != null && drawer.getLayoutParams().height > 0) {
             setDrawerHeight(activity, 0);
@@ -2315,6 +2462,9 @@ public final class SlothShell {
             if (topBar != null) {
                 topBar.setTabCount(count);
             }
+            if (identityBar != null) {
+                identityBar.show(pageAddress(activity), currentTitle(activity));
+            }
             if (board != null) {
                 board.onTabCount(count);
                 // the drawer's address line is the same fact as the bar's
@@ -2367,8 +2517,14 @@ public final class SlothShell {
 
     /** Put the page's address on the bar: the host at rest, the whole URL to edit. */
     static void syncAddress(Activity activity) {
-        if (topBar != null && activity != null) {
-            topBar.showAddress(pageAddress(activity));
+        if (activity != null) {
+            String address = pageAddress(activity);
+            if (topBar != null) {
+                topBar.showAddress(address);
+            }
+            if (identityBar != null) {
+                identityBar.show(address, currentTitle(activity));
+            }
         }
     }
 
@@ -2583,7 +2739,9 @@ public final class SlothShell {
             if (topBar != null) {
                 // drawn from the session's own state, so a tab switch shows that tab's load
                 SlothLoad.State load = SlothLoad.state(session);
-                topBar.showLoad(load.loading, load.progress);
+                if (identityBar != null) {
+                    identityBar.showLoad(load.loading, load.progress);
+                }
                 requestSync();
             }
         }
@@ -2592,6 +2750,13 @@ public final class SlothShell {
     /** What the bar asks of the browser, answered through the app's own controls. */
     private static SlothTopBar.Host barHost(final Activity activity) {
         return new SlothTopBar.Host() {
+            @Override
+            public void back() {
+                if (!backOneLayer(activity)) {
+                    tap(activity, "btnBack");
+                }
+            }
+
             @Override
             public void go(EditText field) {
                 // DrawerFace.go is the app's own routine: it trims, hides the keyboard and decides
@@ -2636,21 +2801,6 @@ public final class SlothShell {
                 int h = drawer == null ? 0 : drawer.getLayoutParams().height;
                 leaveSettings(activity);
                 animateTo(activity, h > peekPx + dp(activity, 8) ? 0 : fullSeat(activity));
-            }
-
-            @Override
-            public void reload() {
-                tap(activity, "btnReload");
-            }
-
-            @Override
-            public boolean stop() {
-                return SlothShell.stop(activity);
-            }
-
-            @Override
-            public void siteInfo() {
-                tap(activity, "pageInfo");
             }
 
             @Override
@@ -2809,55 +2959,24 @@ public final class SlothShell {
             return;
         }
         if (drawerOverPage(activity)) {
-            // the drawer opens over the page: the page sits under the bar alone, and neither
-            // moves nor is laid out again while the drawer does
+            // the sheet opens over the page: the page sits between the two bars and neither
+            // moves nor is laid out again while the sheet does
             drawerHeight = 0;
             live = false;
         }
-        int[] surfaceAt = new int[2];
-        int[] rootAt = new int[2];
-        surfaceView.getLocationOnScreen(surfaceAt);
-        appRoot.getLocationOnScreen(rootAt);
-        int surfaceBottom = drawerOverPage(activity) && surfaceBarPx > 0
-                ? surfaceAt[1] + surfaceBarPx : surfaceAt[1] + surfaceView.getHeight();
-        if (surfaceView.getHeight() <= 0 || appRoot.getTop() < 0) {
-            // not laid out yet: the bar's own height is the best figure available, and the
-            // measured one replaces it on the next frame
-            int estimate = surfaceBarPx + Math.max(0, drawerHeight);
-            if (live) {
-                float shift = estimate - appRoot.getPaddingTop();
-                if (Math.abs(appRoot.getTranslationY() - shift) > 0.5f) {
-                    appRoot.setTranslationY(shift);
-                }
-                return;
-            }
-            if (appRoot.getPaddingTop() != estimate) {
-                appRoot.setPadding(appRoot.getPaddingLeft(), estimate,
-                        appRoot.getPaddingRight(), appRoot.getPaddingBottom());
-            }
-            if (appRoot.getTranslationY() != 0f) {
-                appRoot.setTranslationY(0f);
-            }
-            return;
-        }
-        // getLocationOnScreen walks the hierarchy applying each view's matrix, so rootAt[1]
-        // already contains the translationY this method sets. Feeding it back makes the live
-        // branch self-referential: the page converges on half the travel and the commit leaves
-        // it short. Undo it once, here.
-        int rootTop = rootAt[1] + Math.round(appRoot.getTranslationY());
-        int top = pagePaddingFor(rootTop, surfaceBottom);
-        int committed = appRoot.getPaddingTop();
+        int top = identityBar != null ? identityBar.heightPx()
+                : statusInset + dp(activity, 50);
+        int bottom = surfaceBarPx + Math.max(0, drawerHeight);
         if (live) {
-            // the page follows the sheet without being measured
-            float shift = top - committed;
-            if (Math.abs(appRoot.getTranslationY() - shift) > 0.5f) {
-                appRoot.setTranslationY(shift);
-            }
+            // a padding write every frame resizes GeckoView; the sheet covers the page
+            // until the finger lifts, then the real offset is committed once
             return;
         }
-        if (committed != top) {
-            appRoot.setPadding(appRoot.getPaddingLeft(), top,
-                    appRoot.getPaddingRight(), appRoot.getPaddingBottom());
+        int padTop = Math.max(appRootPadTop, top);
+        int padBottom = Math.max(appRootPadBottom < 0 ? 0 : appRootPadBottom, bottom);
+        if (appRoot.getPaddingTop() != padTop || appRoot.getPaddingBottom() != padBottom) {
+            appRoot.setPadding(appRoot.getPaddingLeft(), padTop,
+                    appRoot.getPaddingRight(), padBottom);
             pageRelayouts++;
         }
         if (appRoot.getTranslationY() != 0f) {
@@ -2882,12 +3001,9 @@ public final class SlothShell {
             return;
         }
         unionOpen = open;
-        // the bar is transparent and the drawer is transparent: there is one fill, on the
-        // surface, so opening the dashboard cannot expose a join between two panels
+        // the pill stays unfilled; the sheet keeps its own surface so the two read as
+        // a floating control and a panel, not one slab
         barView.setBackground(null);
-        if (drawer != null) {
-            drawer.setBackground(null);
-        }
     }
 
 
@@ -2932,6 +3048,9 @@ public final class SlothShell {
             }
         }
         applyUnion(activity, h > dp(activity, 6));
+        if (topBar != null) {
+            topBar.setSheetOpen(h > dp(activity, 6));
+        }
         if (gripBar != null) {
             // the band is the sheet's bottom edge: at the strip it would sit on the tab
             // squares, so it only exists once the panel is open past them
@@ -3185,6 +3304,19 @@ public final class SlothShell {
         return Math.max(dp(activity, 240), screen - statusBarHeight(activity) - navInset(activity));
     }
 
+    /** Sit the bottom surface above the keyboard, so the address field stays reachable. */
+    private static void liftForKeyboard(Activity activity) {
+        if (surfaceView == null || !(surfaceView.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
+            return;
+        }
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) surfaceView.getLayoutParams();
+        int lift = imeInset > navInset(activity) ? imeInset : 0;
+        if (lp.bottomMargin != lift) {
+            lp.bottomMargin = lift;
+            surfaceView.setLayoutParams(lp);
+        }
+    }
+
     /** The keyboard's height, 0 while it is down. */
     static int imeInset;
     /** The drawer was made shorter for the keyboard and goes back to its seat when it goes. */
@@ -3217,6 +3349,7 @@ public final class SlothShell {
             return;
         }
         imeInset = Math.max(0, ime);
+        liftForKeyboard(activity);
         if (drawer == null || drawer.getLayoutParams() == null) {
             return;
         }
@@ -3436,6 +3569,17 @@ public final class SlothShell {
             return;
         }
         navSeen = inset;
+        if (surfaceView != null) {
+            int bottom = inset + dp(activity, 8);
+            if (surfaceView.getPaddingBottom() != bottom) {
+                surfaceView.setPadding(0, 0, 0, bottom);
+            }
+            surfaceBarPx = (barView != null && barView.getLayoutParams() != null
+                    && barView.getLayoutParams().height > 0
+                    ? barView.getLayoutParams().height : dp(activity, 68)) + bottom;
+            applySurfaceHeight(activity, drawer == null || drawer.getLayoutParams() == null
+                    ? 0 : drawer.getLayoutParams().height);
+        }
         if (sheetView != null) {
             // the strip deliberately has no nav band inside it; writing it back here put a
             // nav-height stripe of empty paper inside the 72dp strip on the next inset dispatch
@@ -3468,15 +3612,16 @@ public final class SlothShell {
         if (!edgeToEdge || edgeChecked || surfaceView == null || activity == null) {
             return;
         }
-        if (surfaceView.getHeight() <= 0) {
+        View judge = identityBar != null ? identityBar.view() : surfaceView;
+        if (judge.getHeight() <= 0) {
             // not laid out yet: the next tick will have a real position to judge
             return;
         }
         edgeChecked = true;
         int[] at = new int[2];
-        surfaceView.getLocationOnScreen(at);
+        judge.getLocationOnScreen(at);
         int top = at[1];
-        int padTop = surfaceView.getPaddingTop();
+        int padTop = judge.getPaddingTop();
         if (!needsEdgeFallback(statusInset, top, padTop)) {
             return;
         }
@@ -3617,9 +3762,17 @@ public final class SlothShell {
         }
     }
 
-    /** Status bar plus the floating bar, so a full-screen page can start below both. */
+    /** Status bar plus the identity bar, so a full-screen page can start below both. */
     static int topChromePx(Activity activity) {
-        return statusBarHeight(activity) + dp(activity, 72);
+        if (identityBar != null && identityBar.heightPx() > 0) {
+            return identityBar.heightPx();
+        }
+        return statusBarHeight(activity) + dp(activity, 50);
+    }
+
+    /** The floating pill plus the navigation inset, so a page can end above both. */
+    static int bottomChromePx(Activity activity) {
+        return surfaceBarPx > 0 ? surfaceBarPx : dp(activity, 76) + navInset(activity);
     }
 
     private static int statusBarHeight(Activity activity) {
@@ -3794,6 +3947,7 @@ public final class SlothShell {
                     collapseView(chromeNow);
                 }
             }
+            hideAppTabs(activity);
             if (!settingsOpen) {
                 freeLegacyPull(activity);
                 if (!dragging() && !openIntent && drawer != null

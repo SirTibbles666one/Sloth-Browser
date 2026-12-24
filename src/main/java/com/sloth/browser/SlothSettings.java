@@ -55,13 +55,16 @@ final class SlothSettings {
         FrameLayout page = new FrameLayout(activity);
         page.setTag("settings-page");
         page.setBackgroundColor(SlothTheme.bg());
+        page.setPadding(0, 0, 0, Math.max(SlothShell.bottomChromePx(activity),
+                dp(activity, 88) + SlothShell.navInset(activity)));
 
         final LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         // the page is drawn from the top of the window, under the status bar and under
         // the shell bar. Without this the title and Back sit where a finger cannot see them
         column.setPadding(dp(activity, 18), dp(activity, 14) + SlothShell.topChromePx(activity),
-                dp(activity, 18), dp(activity, 18));
+                dp(activity, 18), dp(activity, 28) + Math.max(SlothShell.bottomChromePx(activity),
+                        dp(activity, 88) + SlothShell.navInset(activity)));
 
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);

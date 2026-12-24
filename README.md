@@ -32,19 +32,19 @@ an existing copy; without it you can still compile and test, and you cannot prod
 
 ## The shape of the shell
 
-One surface carries the bar and the drawer. The bar is the handle: a vertical drag anywhere on it
-grows it into the drawer, which rests at one of three heights - shut, the 64 dp strip of tabs, and
-the whole drawer fitted to what it holds. A sideways flick across the field changes tab.
+Two bars share the work. The slim **identity bar** (`SlothIdentityBar`) sits under the status
+inset and tells the truth about the page: host or title, a padlock only after the engine has
+reported a scheme, reload or Stop, and a loading line. It is not a handle.
 
-**The bar** (`SlothTopBar`) is a search field first: the field takes the width, with the site's
-padlock or a magnifier at its start and reload at its end. At rest it shows the site alone
-(`example.org`); tap in and the whole address is there to edit, and long-pressing copies the whole
-address, never the short form (clear replaces reload while you type).
-While a page loads, a line along the field's bottom edge shows how far it has got and reload
-becomes Stop; both come from GeckoView's own progress delegate (`SlothLoad`), which the shell
-wraps so the app's delegate still hears every call. Beside it, the tab count - the number in a drawn rounded square - opens the
-strip, and holding it opens the browser's own switcher. The menu opens the whole drawer. Back and
-forward are not in the bar; they are the first two shortcuts in the drawer.
+The **bottom pill** (`SlothTopBar`) is the thumb bar: Back, the address to edit, the tab count,
+and Menu. A swipe up on the pill, or a tap on the count or Menu, opens the slide-up sheet.
+The sheet rests at shut, the 64 dp strip of tabs, or the whole sheet fitted to what it holds.
+A sideways flick across the field changes tab.
+
+At rest the pill shows the site alone (`example.org`); tap in and the whole address is there
+to edit, and long-pressing copies the whole address, never the short form. Clear appears while
+you type. Page load progress and Stop live on the identity bar, from GeckoView's own progress
+delegate (`SlothLoad`). Forward stays in the sheet.
 
 **The strip** (`SlothStrip`) is close, one square per open tab, and a new tab. Tap a square to go
 there; hold it to close that tab.

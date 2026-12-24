@@ -206,7 +206,7 @@ final class SlothBoard {
             ((View) site.getParent()).setContentDescription(spoken);
         }
         int colour = SlothTheme.muted();
-        if (shown.startsWith("https://")) {
+        if (shown.startsWith("https://") || shown.startsWith("about:")) {
             colour = SlothTheme.accent();
         } else if (shown.startsWith("http://")) {
             colour = 0xFFE2A05A;

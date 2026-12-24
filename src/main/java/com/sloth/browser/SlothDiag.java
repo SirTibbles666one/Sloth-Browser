@@ -61,7 +61,8 @@ final class SlothDiag {
         column.setBackgroundColor(SlothTheme.bg());
         // full screen under the floating bar: start below it, or the title is behind it
         column.setPadding(dp(activity, 18), dp(activity, 16) + SlothShell.topChromePx(activity),
-                dp(activity, 18), dp(activity, 18));
+                dp(activity, 18), dp(activity, 28) + Math.max(SlothShell.bottomChromePx(activity),
+                        dp(activity, 88) + SlothShell.navInset(activity)));
         column.setTag("diag-page");
 
         TextView title = new TextView(activity);
