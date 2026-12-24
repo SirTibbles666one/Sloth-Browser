@@ -174,6 +174,26 @@ public final class SlothTheme {
         return PALETTES[index][5];
     }
 
+    /** Accent dark enough to read as text on the card, including the light palettes. */
+    static int readableAccent() {
+        int colour = accent();
+        int guard = 0;
+        while (contrast(colour, card()) < 4.5 && guard++ < 10) {
+            colour = darken(colour, 0.08f);
+        }
+        return colour;
+    }
+
+    /** Accent fill dark enough that accentInk on it meets WCAG AA. */
+    static int accentFill() {
+        int colour = accent();
+        int guard = 0;
+        while (contrast(accentInk(), colour) < 4.5 && guard++ < 10) {
+            colour = darken(colour, 0.08f);
+        }
+        return colour;
+    }
+
     static int accentInk() {
         return PALETTES[index][6];
     }

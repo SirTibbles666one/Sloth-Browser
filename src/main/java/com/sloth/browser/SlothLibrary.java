@@ -68,16 +68,14 @@ final class SlothLibrary {
         Page page = new Page(activity);
         page.setTag("library-page");
         page.setBackgroundColor(SlothTheme.bg());
-        page.setPadding(0, 0, 0, Math.max(SlothShell.bottomChromePx(activity),
-                dip(activity, 88) + SlothShell.navInset(activity)));
+        page.setPadding(0, 0, 0, SlothShell.modalBottomPx(activity));
 
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         // the page is full screen but the bar floats over its top: start below both the
         // status bar and the bar, or the header and the first rows sit under them
-        column.setPadding(dip(activity, 18), dip(activity, 14) + SlothShell.topChromePx(activity),
-                dip(activity, 18), dip(activity, 28) + Math.max(SlothShell.bottomChromePx(activity),
-                        dip(activity, 88) + SlothShell.navInset(activity)));
+        column.setPadding(dip(activity, 18), dip(activity, 14) + SlothShell.modalTopPx(activity),
+                dip(activity, 18), dip(activity, 18) + SlothShell.modalBottomPx(activity));
 
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);

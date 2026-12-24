@@ -1172,6 +1172,7 @@ public class SlothShellTest {
         View find = findByViewTag(root, "find-bar");
         View bar = findByViewTag(root, "identity-bar");
         int barBottom = topIn(root, bar) + bar.getHeight();
+        assertEquals("browsing chrome stays for find", View.VISIBLE, bar.getVisibility());
         assertTrue("find starts at or below the identity bar: find " + topIn(root, find)
                 + ", bar ends " + barBottom, topIn(root, find) >= barBottom);
     }
@@ -1189,11 +1190,12 @@ public class SlothShellTest {
                 View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1080, 2340);
         View bar = findByViewTag(root, "identity-bar");
-        int barBottom = topIn(root, bar) + bar.getHeight();
+        assertTrue("the identity bar steps aside for the library",
+                bar == null || bar.getVisibility() != View.VISIBLE);
         View back = findTagged(findByViewTag(root, "library-page"), "Back");
         assertNotNull(back);
-        assertTrue("Back starts below the identity bar: " + topIn(root, back) + " vs " + barBottom,
-                topIn(root, back) >= barBottom);
+        assertTrue("Back starts below the status bar: " + topIn(root, back),
+                topIn(root, back) >= SlothShell.statusForTest());
     }
 
     /** Diagnostics is full screen too: its title starts below the bar. */
@@ -1209,10 +1211,11 @@ public class SlothShellTest {
                 View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1080, 2340);
         View bar = findByViewTag(root, "identity-bar");
-        int barBottom = topIn(root, bar) + bar.getHeight();
+        assertTrue("the identity bar steps aside for diagnostics",
+                bar == null || bar.getVisibility() != View.VISIBLE);
         View title = ((ViewGroup) findByViewTag(root, "diag-page")).getChildAt(0);
-        assertTrue("the title starts below the identity bar: " + topIn(root, title) + " vs " + barBottom,
-                topIn(root, title) >= barBottom);
+        assertTrue("the title starts below the status bar: " + topIn(root, title),
+                topIn(root, title) >= SlothShell.statusForTest());
     }
 
     /** A view's top edge in the coordinates of an ancestor, from the laid-out tree alone. */
@@ -1600,7 +1603,8 @@ public class SlothShellTest {
         View bar = findByViewTag(overlay, "bar");
         assertEquals("the pill sits in the bottom drag wrapper", android.widget.LinearLayout.LayoutParams.class, bar.getLayoutParams().getClass());
         View wrap = findByViewTag(overlay, "drag");
-        assertEquals("pill is 68dp tall", 68 * activity.getResources().getDisplayMetrics().density,
+        assertEquals("pill wrap is the 64dp bar plus its padding",
+                74 * activity.getResources().getDisplayMetrics().density,
                 wrap.getLayoutParams().height, 0.5f);
         assertNotNull("the identity bar is at the top", findByViewTag(overlay, "identity-bar"));
     }
@@ -2156,8 +2160,11 @@ public class SlothShellTest {
         View page = findByViewTag(overlayOf(activity), "settings-page");
         android.widget.ScrollView scroller = (android.widget.ScrollView) ((android.view.ViewGroup) page).getChildAt(0);
         View column = scroller.getChildAt(0);
-        assertTrue("the header starts below the bar, not under it: " + column.getPaddingTop(),
-                column.getPaddingTop() >= SlothShell.topChromePx(activity));
+        View identity = findByViewTag(overlayOf(activity), "identity-bar");
+        assertTrue("the identity bar steps aside for Settings",
+                identity == null || identity.getVisibility() != View.VISIBLE);
+        assertTrue("the header starts below the status bar, not under it: " + column.getPaddingTop(),
+                column.getPaddingTop() >= SlothShell.statusForTest());
     }
 
     private View findLock(View root) {
@@ -3609,6 +3616,56 @@ public class SlothShellTest {
         SlothShell.testNavInset = -1;
     }
 
+    /** Bottom bar, top bar, and the setting that switches them. */
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    public void renderBarPositionModesForReview() throws Exception {
+        org.junit.Assume.assumeTrue("set SLOTH_RENDER=1 to run the render pass",
+                "1".equals(System.getenv("SLOTH_RENDER")));
+        java.io.File dir = new java.io.File("/opt/cursor/artifacts/shots");
+        dir.mkdirs();
+        SlothShell.testNavInset = 144;
+        TestActivity activity = build();
+        addTabs(activity, "Docs", "Mail", "News");
+        pageWithSession(activity);
+        activity.binding.urlBar.setText("https://www.example.org/articles/sloths?ref=home");
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "60-bottom-bar.png"));
+        findByViewTag(overlayOf(activity), "bar-menu").performClick();
+        settle();
+        shoot(activity, new java.io.File(dir, "61-bottom-sheet.png"));
+        SlothShell.backOneLayer(activity);
+        settle();
+        SlothShell.openSettingsPage(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "62-settings-bar-position.png"));
+
+        SlothShell.setBarAtTop(activity, true);
+        settle();
+        SlothShell.backOneLayer(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "63-top-bar.png"));
+        findByViewTag(overlayOf(activity), "bar-menu").performClick();
+        settle();
+        shoot(activity, new java.io.File(dir, "64-top-sheet.png"));
+        SlothShell.backOneLayer(activity);
+        settle();
+        activity.binding.urlBar.setText("example.org");
+        SlothShell.tick();
+        settle();
+        shoot(activity, new java.io.File(dir, "65-top-unconfirmed.png"));
+
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+        SlothShell.testNavInset = -1;
+    }
+
     private void shootAt(Activity activity, java.io.File out, int w, int h) throws Exception {
         View root = activity.findViewById(android.R.id.content);
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
@@ -4166,7 +4223,7 @@ public class SlothShellTest {
         settle();
         View bar = findByViewTag(overlayOf(activity), "bar");
         View surface = findByViewTag(overlayOf(activity), "surface");
-        assertNull("the bar paints no fill of its own", bar.getBackground());
+        assertNotNull("the floating pill paints its own fill", bar.getBackground());
         android.graphics.drawable.Drawable fill = drawerOf(activity).getBackground();
         assertNotNull("the sheet carries the fill", fill);
 
@@ -4178,7 +4235,7 @@ public class SlothShellTest {
 
         assertTrue("and it is the same fill once the panel is open",
                 fill == drawerOf(activity).getBackground());
-        assertNull("the bar still paints nothing",
+        assertNotNull("the pill still paints its fill",
                 findByViewTag(overlayOf(activity), "bar").getBackground());
     }
 
@@ -5691,7 +5748,7 @@ public class SlothShellTest {
         driveHeight(activity, peekHeight(activity));
         settle();
         assertNotNull("still one fill open", drawerOf(activity).getBackground());
-        assertEquals("the bar draws no fill of its own, open or shut", null,
+        assertNotNull("the floating pill keeps its fill, open or shut",
                 findByViewTag(overlayOf(activity), "bar").getBackground());
     }
 
@@ -6414,8 +6471,11 @@ public class SlothShellTest {
         activity.binding.urlBar.setText("https://example.org/next");
         SlothShell.tick();
         assertEquals("the page moved on, the typing stays", "half a thou", field.getText().toString());
-        assertNotNull("while the drawer's line follows the page, not the typing",
-                findChip(drawerOf(activity), "https://example.org/next"));
+        View site = findChip(drawerOf(activity), "example.org");
+        assertNotNull("while the drawer's line follows the page, not the typing", site);
+        Object tagged = site.getTag();
+        assertTrue("the drawer kept the page address, not the half-typed field: " + tagged,
+                tagged != null && tagged.toString().contains("example.org/next"));
     }
 
     /* -------------------------------------------------- the whole address, from the engine */
@@ -7019,6 +7079,135 @@ public class SlothShellTest {
         tapChip(page, "Drawer");
         assertTrue(SlothShell.drawerOverPage(activity));
         assertNotNull(findChip(page, "Covers the page"));
+    }
+
+    /** Bar position defaults to Bottom, persists, and rebuilds the chrome at once. */
+    @Test
+    public void barPositionDefaultsToBottomAndPersists() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().remove("barAtTop").commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        assertFalse(SlothShell.barAtTop(activity));
+        assertEquals("Bottom", SlothShell.barPositionLabel(activity));
+        assertNotNull(findByViewTag(overlayOf(activity), "identity-bar"));
+
+        SlothShell.setBarAtTop(activity, true);
+        settle();
+        assertTrue(SlothShell.barAtTop(activity));
+        assertTrue(activity.getSharedPreferences(SlothShell.SHELL_PREFS,
+                android.content.Context.MODE_PRIVATE).getBoolean("barAtTop", false));
+        assertEquals("Top", SlothShell.barPositionLabel(activity));
+
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        assertTrue("the choice survives a rebuild", SlothShell.barAtTop(activity));
+
+        SlothShell.setBarAtTop(activity, false);
+        settle();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+    }
+
+    /** The setting is a row in Settings and switches the layout without a restart. */
+    @Test
+    public void barPositionIsASettingThatMovesTheBars() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        SlothShell.openSettingsPage(activity);
+        settle();
+        View page = findByViewTag(overlayOf(activity), "settings-page");
+        assertNotNull(findChip(page, "Bar position"));
+        assertNotNull(findChip(page, "Bottom"));
+        tapChip(page, "Bar position");
+        settle();
+        assertTrue(SlothShell.barAtTop(activity));
+        page = findByViewTag(overlayOf(activity), "settings-page");
+        assertEquals("Settings stays open after the switch", View.VISIBLE, page.getVisibility());
+        assertNotNull(findChip(page, "Top"));
+        SlothShell.backOneLayer(activity);
+        settle();
+
+        View overlay = overlayOf(activity);
+        View surface = findByViewTag(overlay, "surface");
+        assertEquals("the interactive bar sits at the top",
+                android.view.Gravity.TOP,
+                ((FrameLayout.LayoutParams) surface.getLayoutParams()).gravity
+                        & android.view.Gravity.VERTICAL_GRAVITY_MASK);
+        View identity = findByViewTag(overlay, "identity-bar");
+        assertTrue("no second identity bar in top mode",
+                identity == null || identity.getVisibility() != View.VISIBLE);
+        assertNotNull("reload lives on the top pill", findByViewTag(overlay, "bar-reload"));
+        assertNotNull(findByViewTag(overlay, "site-icon"));
+        View drawer = findByViewTag(overlay, "drawer");
+        assertEquals("the sheet still rises from the bottom",
+                android.view.Gravity.BOTTOM,
+                ((FrameLayout.LayoutParams) drawer.getLayoutParams()).gravity
+                        & android.view.Gravity.VERTICAL_GRAVITY_MASK);
+
+        tapChip(page, "Bar position");
+        settle();
+        assertFalse(SlothShell.barAtTop(activity));
+        SlothShell.backOneLayer(activity);
+        settle();
+        overlay = overlayOf(activity);
+        identity = findByViewTag(overlay, "identity-bar");
+        assertNotNull(identity);
+        assertEquals(View.VISIBLE, identity.getVisibility());
+        surface = findByViewTag(overlay, "surface");
+        assertEquals(android.view.Gravity.BOTTOM,
+                ((FrameLayout.LayoutParams) surface.getLayoutParams()).gravity
+                        & android.view.Gravity.VERTICAL_GRAVITY_MASK);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+    }
+
+    /** A bare host still does not earn a padlock when the pill is at the top. */
+    @Test
+    public void topBarPadlockWaitsForARealScheme() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", true).commit();
+        SlothShell.releaseShellForTest();
+        activity.binding.urlBar.setText("example.org");
+        SlothShell.own(activity);
+        settle();
+        View icon = findByViewTag(overlayOf(activity), "site-icon");
+        assertNotNull(icon);
+        assertEquals("Address, connection not confirmed", String.valueOf(icon.getContentDescription()));
+
+        activity.binding.urlBar.setText("https://example.org");
+        SlothShell.tick();
+        settle();
+        icon = findByViewTag(overlayOf(activity), "site-icon");
+        assertEquals("Site settings, secure connection", String.valueOf(icon.getContentDescription()));
+
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+    }
+
+    /** In top mode the keyboard lifts the sheet, not the address bar. */
+    @Test
+    public void topModeKeyboardLiftsTheSheetNotTheBar() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", true).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        View surface = findByViewTag(overlayOf(activity), "surface");
+        keyboard(activity, px(280));
+        settle();
+        assertEquals("the top bar stays put", 0,
+                ((FrameLayout.LayoutParams) surface.getLayoutParams()).bottomMargin);
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
     }
 
     /* ----------------------------------------------------------------------- keyboard */

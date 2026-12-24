@@ -55,24 +55,32 @@ final class SlothFind {
         Bar bar = new Bar(activity);
         bar.setTag("find-bar");
         bar.setBackgroundColor(SlothTheme.surface());
+        bar.setElevation(pixels(activity, 6));
 
         LinearLayout row = new LinearLayout(activity);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(pixels(activity, 12), pixels(activity, 8),
-                pixels(activity, 8), pixels(activity, 8));
+        row.setPadding(pixels(activity, 10), pixels(activity, 6),
+                pixels(activity, 6), pixels(activity, 6));
 
         final EditText field = new EditText(activity);
+        field.setTag("find-field");
         field.setSingleLine(true);
         field.setHint("Find in page");
         field.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15f);
         field.setMinHeight(pixels(activity, 48));
         field.setTextColor(SlothTheme.ink());
         field.setHintTextColor(SlothTheme.muted());
-        field.setBackground(null);
+        android.graphics.drawable.GradientDrawable fieldBg =
+                new android.graphics.drawable.GradientDrawable();
+        fieldBg.setCornerRadius(pixels(activity, 16));
+        fieldBg.setColor(SlothTheme.field());
+        fieldBg.setStroke(Math.max(1, pixels(activity, 1)), SlothTheme.hairline(0x44));
+        field.setBackground(fieldBg);
+        field.setPadding(pixels(activity, 12), 0, pixels(activity, 12), 0);
         field.setContentDescription("Find in page");
         row.addView(field, new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                0, pixels(activity, 48), 1f));
 
         // up and down: matches run through the page top to bottom, so the arrows point
         // the way the page will move, not left and right like the bar's history arrows
@@ -81,9 +89,13 @@ final class SlothFind {
 
         final TextView count = new TextView(activity);
         count.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f);
-        count.setTextColor(SlothTheme.muted());
+        count.setTextColor(SlothTheme.ink());
         count.setPadding(pixels(activity, 8), 0, pixels(activity, 8), 0);
         count.setTag("find-count");
+        count.setMinHeight(pixels(activity, 48));
+        count.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        count.setContentDescription("Match count");
+        count.setText("");
         row.addView(count, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -141,6 +153,19 @@ final class SlothFind {
         button.setContentDescription(description);
         button.setClickable(true);
         button.setFocusable(true);
+        android.graphics.drawable.StateListDrawable press =
+                new android.graphics.drawable.StateListDrawable();
+        android.graphics.drawable.GradientDrawable pressed =
+                new android.graphics.drawable.GradientDrawable();
+        pressed.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        pressed.setColor(SlothTheme.lineAt(0x33));
+        android.graphics.drawable.GradientDrawable idle =
+                new android.graphics.drawable.GradientDrawable();
+        idle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        idle.setColor(0);
+        press.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        press.addState(new int[]{}, idle);
+        button.setBackground(press);
         int size = pixels(activity, 48);
         button.setLayoutParams(new LinearLayout.LayoutParams(size, size));
         SlothIcons mark = SlothIcons.decorative(activity, kind, 18, SlothTheme.ink());
@@ -194,8 +219,11 @@ final class SlothFind {
             int current = field(found, "current");
             if (total <= 0) {
                 count.setText("no matches");
+                count.setContentDescription("No matches");
             } else {
-                count.setText((current <= 0 ? 1 : current) + " of " + total);
+                String said = (current <= 0 ? 1 : current) + " of " + total;
+                count.setText(said);
+                count.setContentDescription(said + " matches");
             }
         } catch (Throwable t) {
             SlothLog.swallow("SlothFind.report", t);

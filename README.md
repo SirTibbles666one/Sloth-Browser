@@ -32,19 +32,26 @@ an existing copy; without it you can still compile and test, and you cannot prod
 
 ## The shape of the shell
 
-Two bars share the work. The slim **identity bar** (`SlothIdentityBar`) sits under the status
-inset and tells the truth about the page: host or title, a padlock only after the engine has
-reported a scheme, reload or Stop, and a loading line. It is not a handle.
+**Bar position** in Settings chooses where the browsing chrome sits. The default is **Bottom**.
+
+In Bottom mode two bars share the work. The slim **identity bar** (`SlothIdentityBar`) sits under
+the status inset and tells the truth about the page: host or title, a padlock only after the
+engine has reported a scheme, reload or Stop, and a loading line. It is not a handle.
 
 The **bottom pill** (`SlothTopBar`) is the thumb bar: Back, the address to edit, the tab count,
 and Menu. A swipe up on the pill, or a tap on the count or Menu, opens the slide-up sheet.
+
+In Top mode that same interactive pill moves under the status inset and also carries the
+padlock, reload or Stop, and the loading line. There is no bottom pill, so the page runs down
+to the navigation inset. The sheet still rises from the bottom when the tab count or Menu is
+tapped. Neither mode has a top pull-down drawer.
 The sheet rests at shut, the 64 dp strip of tabs, or the whole sheet fitted to what it holds.
 A sideways flick across the field changes tab.
 
 At rest the pill shows the site alone (`example.org`); tap in and the whole address is there
 to edit, and long-pressing copies the whole address, never the short form. Clear appears while
-you type. Page load progress and Stop live on the identity bar, from GeckoView's own progress
-delegate (`SlothLoad`). Forward stays in the sheet.
+you type. Page load progress and Stop live on the identity bar in Bottom mode, and on the top
+pill in Top mode, from GeckoView's own progress delegate (`SlothLoad`). Forward stays in the sheet.
 
 **The strip** (`SlothStrip`) is close, one square per open tab, and a new tab. Tap a square to go
 there; hold it to close that tab.

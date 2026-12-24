@@ -20,11 +20,12 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * The bottom pill: Back, the address to edit, the tabs, and the sheet.
+ * The interactive pill: Back, the address to edit, the tabs, and the sheet.
  *
- * <p>This is the thumb bar. Page identity, security and reload live on the top identity
- * bar, so this one stays uncluttered. Tap the field to type; tap the count or the menu
- * to open the sheet; swipe up on the pill for the same thing.</p>
+ * <p>In Bottom mode this is the thumb bar. Page identity, security and reload live on
+ * the top identity bar, so this one stays uncluttered. In Top mode the same pill sits
+ * under the status inset and also carries the padlock, reload or Stop, and the loading
+ * line. Tap the field to type; tap the count or the menu to open the sheet.</p>
  */
 final class SlothTopBar {
 
@@ -46,7 +47,10 @@ final class SlothTopBar {
 
     private final Activity activity;
     private final Host host;
+    private final SlothIdentityBar.Host chrome;
+    private final boolean fullChrome;
     private final LinearLayout row;
+    private final View face;
     private LinearLayout pill;
     private GradientDrawable pillBg;
     private EditText field;
@@ -56,21 +60,42 @@ final class SlothTopBar {
     private View countButton;
     private View menu;
     private View back;
+    private View reload;
+    private SlothIcons reloadIcon;
+    private SlothIcons siteIcon;
+    private View progressLine;
+    private boolean loading;
+    private int progress;
     private boolean sheetOpen;
 
     SlothTopBar(Activity activity, Host host) {
+        this(activity, host, null, false);
+    }
+
+    SlothTopBar(Activity activity, Host host, SlothIdentityBar.Host chrome, boolean fullChrome) {
         this.activity = activity;
         this.host = host;
+        this.chrome = chrome;
+        this.fullChrome = fullChrome;
         row = new LinearLayout(activity);
         row.setTag("bar");
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(6), dp(10), dp(8));
-        row.setBackground(null);
+        row.setPadding(dp(6), dp(4), dp(6), dp(4));
+        pillBg = new GradientDrawable();
+        pillBg.setCornerRadius(dp(28));
+        pillBg.setColor(SlothTheme.surface());
+        pillBg.setStroke(Math.max(1, dp(1)), SlothTheme.hairline(0x55));
+        row.setBackground(pillBg);
+        row.setElevation(dp(12));
+        if (Build.VERSION.SDK_INT >= 28) {
+            row.setOutlineAmbientShadowColor(0x66000000);
+            row.setOutlineSpotShadowColor(0x88000000);
+        }
         row.setClipChildren(false);
         row.setClipToPadding(false);
-        row.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(68), Gravity.BOTTOM));
+        row.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(64)));
 
         back = iconButton(SlothIcons.Kind.BACK, "Back", 20);
         back.setTag("bar-back");
@@ -100,10 +125,60 @@ final class SlothTopBar {
         });
         describeMenu(false);
         row.addView(menu, new LinearLayout.LayoutParams(dp(48), dp(52)));
+
+        if (fullChrome) {
+            reload = iconButton(SlothIcons.Kind.RELOAD, "Reload", 18);
+            reload.setTag("bar-reload");
+            reloadIcon = (SlothIcons) ((ViewGroup) reload).getChildAt(0);
+            reload.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (chrome == null) {
+                        return;
+                    }
+                    if (loading) {
+                        chrome.stop();
+                    } else {
+                        chrome.reload();
+                    }
+                }
+            });
+            reload.setLongClickable(true);
+            reload.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    return chrome != null && chrome.stop();
+                }
+            });
+            row.addView(reload, new LinearLayout.LayoutParams(dp(48), dp(52)));
+
+            LinearLayout stack = new LinearLayout(activity);
+            stack.setOrientation(LinearLayout.VERTICAL);
+            stack.setTag("bar-stack");
+            stack.addView(row);
+            progressLine = new View(activity);
+            progressLine.setTag("progress-line");
+            GradientDrawable line = new GradientDrawable();
+            line.setColor(SlothTheme.accent());
+            progressLine.setBackground(line);
+            progressLine.setPivotX(0f);
+            progressLine.setScaleX(0f);
+            progressLine.setVisibility(View.GONE);
+            progressLine.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            stack.addView(progressLine, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+            stack.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(66), Gravity.TOP));
+            face = stack;
+        } else {
+            row.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(64), Gravity.BOTTOM));
+            face = row;
+        }
     }
 
     View view() {
-        return row;
+        return face;
     }
 
     EditText field() {
@@ -122,7 +197,61 @@ final class SlothTopBar {
                 field.setText(shown);
             }
             describeField();
+            describeSite(raw);
         }
+    }
+
+    void showLoad(boolean now, int percent) {
+        if (!fullChrome) {
+            return;
+        }
+        setLoading(now);
+        if (now) {
+            setProgress(percent);
+        }
+    }
+
+    private void setLoading(boolean now) {
+        if (!fullChrome || loading == now) {
+            return;
+        }
+        loading = now;
+        if (!now) {
+            progress = 0;
+        }
+        if (reloadIcon != null) {
+            reloadIcon.kind(now ? SlothIcons.Kind.CLOSE : SlothIcons.Kind.RELOAD);
+        }
+        if (reload != null) {
+            reload.setContentDescription(now ? "Stop loading" : "Reload");
+        }
+        if (progressLine != null) {
+            if (now) {
+                progressLine.animate().cancel();
+                progressLine.setAlpha(1f);
+                progressLine.setScaleX(0.05f);
+                progressLine.setVisibility(View.VISIBLE);
+            } else {
+                progressLine.setScaleX(1f);
+                progressLine.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void setProgress(int percent) {
+        if (!loading || progressLine == null) {
+            return;
+        }
+        int next = Math.max(0, Math.min(100, percent));
+        if (next < progress) {
+            return;
+        }
+        progress = next;
+        float fraction = Math.max(0.05f, Math.min(1f, percent / 100f));
+        if (fraction > progressLine.getScaleX()) {
+            progressLine.setScaleX(fraction);
+        }
+        progressLine.setContentDescription("Loading, " + progress + " percent");
     }
 
     String pageAddress() {
@@ -180,6 +309,9 @@ final class SlothTopBar {
     }
 
     View[] controls() {
+        if (fullChrome) {
+            return new View[]{back, pill, countButton, menu, reload};
+        }
         return new View[]{back, pill, countButton, menu};
     }
 
@@ -205,16 +337,22 @@ final class SlothTopBar {
         pill = new LinearLayout(activity);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(dp(12), 0, dp(4), 0);
-        pillBg = new GradientDrawable();
-        pillBg.setCornerRadius(dp(26));
-        pillBg.setColor(SlothTheme.field());
-        pillBg.setStroke(Math.max(1, dp(1)), SlothTheme.hairline(0x44));
-        pill.setBackground(pillBg);
-        pill.setElevation(dp(10));
-        if (Build.VERSION.SDK_INT >= 28) {
-            pill.setOutlineAmbientShadowColor(0x66000000);
-            pill.setOutlineSpotShadowColor(0x88000000);
+        pill.setPadding(dp(8), 0, dp(4), 0);
+        pill.setBackground(null);
+
+        if (fullChrome) {
+            siteIcon = SlothIcons.of(activity, SlothIcons.Kind.SEARCH, 18, SlothTheme.muted());
+            siteIcon.setTag("site-icon");
+            siteIcon.setPadding(dp(6), dp(6), dp(6), dp(6));
+            siteIcon.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (chrome != null) {
+                        chrome.siteInfo();
+                    }
+                }
+            });
+            pill.addView(siteIcon, new LinearLayout.LayoutParams(dp(48), dp(48)));
         }
 
         field = new EditText(activity);
@@ -270,7 +408,7 @@ final class SlothTopBar {
                     field.selectAll();
                 }
                 pillBg.setStroke(Math.max(1, dp(hasFocus ? 2 : 1)),
-                        hasFocus ? SlothTheme.accent() : SlothTheme.hairline(0x44));
+                        hasFocus ? SlothTheme.readableAccent() : SlothTheme.hairline(0x55));
                 showEditing(hasFocus);
                 describeField();
             }
@@ -337,6 +475,12 @@ final class SlothTopBar {
         if (menu != null) {
             menu.setVisibility(extra);
         }
+        if (reload != null) {
+            reload.setVisibility(extra);
+        }
+        if (siteIcon != null) {
+            siteIcon.setVisibility(extra);
+        }
     }
 
     static boolean schemeKnown(String url) {
@@ -355,6 +499,31 @@ final class SlothTopBar {
     static boolean secure(String url, boolean editing) {
         String u = url == null ? "" : url.trim().toLowerCase(java.util.Locale.UK);
         return u.startsWith("https://") || u.startsWith("about:");
+    }
+
+    private void describeSite(String text) {
+        if (siteIcon == null) {
+            return;
+        }
+        boolean known = schemeKnown(text);
+        boolean addressLike = known || SlothShell.looksLikeAddress(text);
+        siteIcon.kind(known ? SlothIcons.Kind.LOCK : SlothIcons.Kind.SEARCH);
+        siteIcon.setClickable(addressLike);
+        siteIcon.setFocusable(addressLike);
+        if (!known) {
+            siteIcon.tint(SlothTheme.muted());
+            siteIcon.setContentDescription(addressLike
+                    ? "Address, connection not confirmed"
+                    : "Search");
+            siteIcon.setStateDescription(null);
+            return;
+        }
+        boolean secure = secure(text);
+        siteIcon.tint(secure ? SlothTheme.ink() : 0xFFE2A05A);
+        siteIcon.setContentDescription(secure
+                ? "Site settings, secure connection"
+                : "Site settings, not a secure address");
+        siteIcon.setStateDescription(secure ? "Secure" : "Not secure");
     }
 
     private void describeField() {

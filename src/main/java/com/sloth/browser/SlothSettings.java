@@ -55,16 +55,14 @@ final class SlothSettings {
         FrameLayout page = new FrameLayout(activity);
         page.setTag("settings-page");
         page.setBackgroundColor(SlothTheme.bg());
-        page.setPadding(0, 0, 0, Math.max(SlothShell.bottomChromePx(activity),
-                dp(activity, 88) + SlothShell.navInset(activity)));
+        page.setPadding(0, 0, 0, SlothShell.modalBottomPx(activity));
 
         final LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         // the page is drawn from the top of the window, under the status bar and under
         // the shell bar. Without this the title and Back sit where a finger cannot see them
-        column.setPadding(dp(activity, 18), dp(activity, 14) + SlothShell.topChromePx(activity),
-                dp(activity, 18), dp(activity, 28) + Math.max(SlothShell.bottomChromePx(activity),
-                        dp(activity, 88) + SlothShell.navInset(activity)));
+        column.setPadding(dp(activity, 18), dp(activity, 14) + SlothShell.modalTopPx(activity),
+                dp(activity, 18), dp(activity, 18) + SlothShell.modalBottomPx(activity));
 
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -100,6 +98,17 @@ final class SlothSettings {
         sub.setTag("settings-intro");
         sub.setPadding(0, 0, 0, dp(activity, 10));
         column.addView(sub);
+
+        section(activity, column, "BROWSING");
+        row(activity, column, "Bar position", SlothShell.barPositionLabel(activity),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        String was = SlothShell.barPositionLabel(activity);
+                        SlothShell.setBarAtTop(activity, !SlothShell.barAtTop(activity));
+                        relabel(v, was, SlothShell.barPositionLabel(activity));
+                    }
+                });
 
         for (String[][] group : GROUPS) {
             section(activity, column, group[0][0]);
