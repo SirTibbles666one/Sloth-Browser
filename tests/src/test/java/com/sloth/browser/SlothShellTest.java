@@ -4144,7 +4144,7 @@ public class SlothShellTest {
     }
 
     @Test
-    public void theDrawerFollowsTheFingerInsteadOfJumpingToItsFittedSize() {
+    public void theDrawerFollowsTheFingerInsteadOfJumpingToItsFittedSize() throws Exception {
         TestActivity activity = build();
         addTabs(activity, "Docs", "Mail");
         SlothShell.own(activity);
@@ -4153,8 +4153,13 @@ public class SlothShellTest {
 
         drift(bar, 800f, 200f);
         int height = drawerOf(activity).getLayoutParams().height;
-        assertTrue("a 600px upward drag should leave the sheet roughly 600px tall, not snap: " + height,
-                height > 400);
+        java.lang.reflect.Method room = SlothShell.class.getDeclaredMethod("fullHeight", Activity.class);
+        room.setAccessible(true);
+        int limit = (Integer) room.invoke(null, activity);
+        assertTrue("an upward drag should leave the sheet open, not snap shut: " + height,
+                height > peekHeight(activity));
+        assertTrue("and it stops at the room above the pill: " + height + " of " + limit,
+                height <= limit);
 
         int before = height;
         drift(bar, 500f, 800f);

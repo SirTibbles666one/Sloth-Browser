@@ -267,7 +267,6 @@ final class SlothIdentityBar {
         if (Build.VERSION.SDK_INT >= 30) {
             progressLine.setStateDescription(progress + " percent");
         }
-        progressLine.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
     }
 
     private View iconButton(SlothIcons.Kind kind, String label, int iconDp) {

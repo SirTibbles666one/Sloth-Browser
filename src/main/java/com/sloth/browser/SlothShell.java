@@ -3054,7 +3054,8 @@ public final class SlothShell {
         } else {
             top = identityBar != null ? identityBar.heightPx()
                     : statusInset + dp(activity, 50);
-            bottom = surfaceBarPx + Math.max(0, drawerHeight);
+            int lift = imeInset > navInset(activity) ? imeInset - navInset(activity) : 0;
+            bottom = surfaceBarPx + Math.max(0, drawerHeight) + lift;
         }
         if (live) {
             // a padding write every frame resizes GeckoView; the sheet covers the page
@@ -3387,12 +3388,24 @@ public final class SlothShell {
      */
     private static int fullHeight(Activity activity) {
         int screen = activity.getResources().getDisplayMetrics().heightPixels;
-        if (imeInset > 0) {
-            // the keyboard is up: the drawer ends above it, however little room that leaves
-            return Math.max(peekPx + dp(activity, 40),
-                    screen - statusBarHeight(activity) - Math.max(imeInset, navInset(activity)));
+        int top = barAtTop(activity)
+                ? (surfaceBarPx > 0 ? surfaceBarPx : statusBarHeight(activity) + dp(activity, 70))
+                : (identityBar != null && identityBar.heightPx() > 0
+                ? identityBar.heightPx() : statusBarHeight(activity) + dp(activity, 50));
+        int bottom;
+        if (barAtTop(activity)) {
+            bottom = imeInset > 0 ? Math.max(imeInset, navInset(activity)) : navInset(activity);
+        } else {
+            // the surface is lifted with the keyboard, so the sheet's room is what remains
+            // above the lifted pill, not the screen minus the keyboard a second time
+            int pill = surfaceBarPx > 0 ? surfaceBarPx : dp(activity, 76) + navInset(activity);
+            bottom = imeInset > navInset(activity) ? pill - navInset(activity) + imeInset : pill;
         }
-        return Math.max(dp(activity, 240), screen - statusBarHeight(activity) - navInset(activity));
+        int room = screen - top - bottom;
+        if (imeInset > 0) {
+            return Math.max(peekPx + dp(activity, 40), room);
+        }
+        return Math.max(dp(activity, 240), room);
     }
 
     /** Sit the bottom surface above the keyboard, so the address field stays reachable. */
@@ -3453,6 +3466,8 @@ public final class SlothShell {
         }
         imeInset = Math.max(0, ime);
         liftForKeyboard(activity);
+        alignPageToBar(activity, drawer == null || drawer.getLayoutParams() == null
+                ? 0 : drawer.getLayoutParams().height, false);
         if (drawer == null || drawer.getLayoutParams() == null) {
             return;
         }
