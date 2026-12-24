@@ -887,6 +887,64 @@ public class SlothShellTest {
                 View.GONE, page.getVisibility());
     }
 
+    /** The library's own Back button puts the browsing bars back. */
+    @Test
+    public void libraryBackRestoresTheBrowsingBars() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        SlothShell.openLibrary(activity, "history");
+        settle();
+        View identity = findByViewTag(overlayOf(activity), "identity-bar");
+        assertTrue(identity == null || identity.getVisibility() != View.VISIBLE);
+        tapTagged(findByViewTag(overlayOf(activity), "library-page"), "Back");
+        settle();
+        identity = findByViewTag(overlayOf(activity), "identity-bar");
+        assertNotNull(identity);
+        assertEquals("the identity bar returns with the page", View.VISIBLE, identity.getVisibility());
+        assertEquals(View.VISIBLE, findByViewTag(overlayOf(activity), "surface").getVisibility());
+    }
+
+    /** Top mode keeps the 66 dp stack, including the loading line. */
+    @Test
+    public void topModeKeepsRoomForTheLoadingLine() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", true).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        View wrap = findByViewTag(overlayOf(activity), "drag");
+        float density = activity.getResources().getDisplayMetrics().density;
+        assertEquals("the top stack is 66 dp plus the wrap padding",
+                76 * density, wrap.getLayoutParams().height, 0.5f);
+        assertNotNull(findByViewTag(overlayOf(activity), "progress-line"));
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+    }
+
+    /** Find in Top mode stays under the top bar instead of a blank band. */
+    @Test
+    public void topModeFindKeepsTheTopBar() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", true).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        SlothShell.openFind(activity);
+        settle();
+        View surface = findByViewTag(overlayOf(activity), "surface");
+        assertEquals("the top bar stays while finding", View.VISIBLE, surface.getVisibility());
+        View find = findByViewTag(overlayOf(activity), "find-bar");
+        assertEquals(View.VISIBLE, find.getVisibility());
+        SlothShell.closeFind(activity);
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+    }
+
     /** Relative times read like a person wrote them, and a missing stamp says nothing at all. */
     @Test
     public void relativeTimesAreWords() {

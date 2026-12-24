@@ -977,10 +977,7 @@ public final class SlothShell {
         int bottom = top ? 0 : navInset(activity) + dp(activity, 8);
         int topPad = top ? statusInset : 0;
         surface.setPadding(0, topPad, 0, bottom);
-        View bar = barView;
-        int barHeight = bar != null && bar.getLayoutParams() != null
-                && bar.getLayoutParams().height > 0
-                ? bar.getLayoutParams().height : dp(activity, 64);
+        int barHeight = barFacePx(activity);
         int wrapHeight = barHeight + barWrap.getPaddingTop() + barWrap.getPaddingBottom();
         barWrap.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, wrapHeight));
@@ -1072,6 +1069,7 @@ public final class SlothShell {
                 if (libraryPage != null) {
                     libraryPage.setVisibility(View.GONE);
                 }
+                syncBrowsingChrome();
                 gotoUrl(activity, url);
             }
         }, new Runnable() {
@@ -1080,6 +1078,7 @@ public final class SlothShell {
                 if (libraryPage != null) {
                     libraryPage.setVisibility(View.GONE);
                 }
+                syncBrowsingChrome();
             }
         });
         root.addView(libraryPage, new FrameLayout.LayoutParams(
@@ -3681,6 +3680,15 @@ public final class SlothShell {
         }
     }
 
+    /** The pill's own height: 64 dp at the bottom, 66 dp at the top so the loading line fits. */
+    private static int barFacePx(Activity activity) {
+        if (barView != null && barView.getLayoutParams() != null
+                && barView.getLayoutParams().height > 0) {
+            return barView.getLayoutParams().height;
+        }
+        return dp(activity, barAtTop(activity) ? 66 : 64);
+    }
+
     /** Applied whenever the window reports its insets, which is after the shell is built. */
     static void applyBottomInset(Activity activity, int inset) {
         if (inset < 0) {
@@ -3694,9 +3702,7 @@ public final class SlothShell {
             if (surfaceView.getPaddingBottom() != bottom || surfaceView.getPaddingTop() != topPad) {
                 surfaceView.setPadding(0, topPad, 0, bottom);
             }
-            int barHeight = barView != null && barView.getLayoutParams() != null
-                    && barView.getLayoutParams().height > 0
-                    ? barView.getLayoutParams().height : dp(activity, 64);
+            int barHeight = barFacePx(activity);
             int wrapPad = barWrapView == null ? 0
                     : barWrapView.getPaddingTop() + barWrapView.getPaddingBottom();
             surfaceBarPx = barHeight + wrapPad + bottom + topPad;
@@ -3896,7 +3902,9 @@ public final class SlothShell {
         }
         boolean top = owner != null && barAtTop(owner);
         int identity = (modal || top) ? View.GONE : View.VISIBLE;
-        int pill = (modal || find) ? View.GONE : View.VISIBLE;
+        // In Top mode the surface is the only browsing bar, so Find leaves it up
+        // and sits underneath it. Bottom mode hides the pill and keeps the identity bar.
+        int pill = (modal || (find && !top)) ? View.GONE : View.VISIBLE;
         if (identityBar != null && identityBar.view().getVisibility() != identity) {
             identityBar.view().setVisibility(identity);
         }
