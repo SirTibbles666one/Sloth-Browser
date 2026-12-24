@@ -68,13 +68,14 @@ final class SlothLibrary {
         Page page = new Page(activity);
         page.setTag("library-page");
         page.setBackgroundColor(SlothTheme.bg());
+        page.setPadding(0, 0, 0, SlothShell.modalBottomPx(activity));
 
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         // the page is full screen but the bar floats over its top: start below both the
         // status bar and the bar, or the header and the first rows sit under them
-        column.setPadding(dip(activity, 18), dip(activity, 14) + SlothShell.topChromePx(activity),
-                dip(activity, 18), dip(activity, 18));
+        column.setPadding(dip(activity, 18), dip(activity, 14) + SlothShell.modalTopPx(activity),
+                dip(activity, 18), dip(activity, 18) + SlothShell.modalBottomPx(activity));
 
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -97,6 +98,7 @@ final class SlothLibrary {
         final TextView save = label(activity, "Save page", 12f, SlothTheme.accent(), true);
         save.setTag("library-save");
         save.setPadding(dip(activity, 12), dip(activity, 8), dip(activity, 12), dip(activity, 8));
+        save.setMinHeight(dip(activity, 48));
         save.setBackground(pill(activity, SlothTheme.card(), SlothTheme.lineAt(0x2E)));
         save.setVisibility(View.GONE);
         save.setContentDescription("Save this page as a bookmark");

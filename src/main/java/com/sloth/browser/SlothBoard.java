@@ -193,10 +193,13 @@ final class SlothBoard {
         if (site == null) {
             return;
         }
-        String shown = address == null || address.length() == 0 ? "No page open" : address;
-        if (shown.contentEquals(site.getText()) && siteDot.getBackground() != null) {
+        String full = address == null ? "" : address.trim();
+        String shown = full.length() == 0 ? "No page open" : SlothTopBar.display(full);
+        if (shown.contentEquals(site.getText()) && siteDot.getBackground() != null
+                && full.equals(site.getTag())) {
             return;
         }
+        site.setTag(full);
         site.setText(shown);
         String spoken = "No page open".equals(shown)
                 ? "No page open"
@@ -206,9 +209,9 @@ final class SlothBoard {
             ((View) site.getParent()).setContentDescription(spoken);
         }
         int colour = SlothTheme.muted();
-        if (shown.startsWith("https://")) {
-            colour = SlothTheme.accent();
-        } else if (shown.startsWith("http://")) {
+        if (full.startsWith("https://") || full.startsWith("about:")) {
+            colour = SlothTheme.readableAccent();
+        } else if (full.startsWith("http://")) {
             colour = 0xFFE2A05A;
         }
         GradientDrawable dot = new GradientDrawable();
@@ -218,7 +221,9 @@ final class SlothBoard {
     }
 
     private void copyAddress() {
-        CharSequence value = site == null ? null : site.getText();
+        Object tagged = site == null ? null : site.getTag();
+        CharSequence value = tagged instanceof String && ((String) tagged).length() > 0
+                ? (String) tagged : (site == null ? null : site.getText());
         if (value == null || value.length() == 0 || "No page open".contentEquals(value)) {
             return;
         }
@@ -269,7 +274,7 @@ final class SlothBoard {
         newTab.setGravity(Gravity.CENTER);
         newTab.setPadding(dp(12), 0, dp(14), 0);
         newTab.setMinimumHeight(dp(48));
-        newTab.setBackground(fill(999, SlothTheme.accent(), 0));
+        newTab.setBackground(fill(999, SlothTheme.accentFill(), 0));
         newTab.setContentDescription("New tab");
         newTab.setClickable(true);
         newTab.setFocusable(true);
@@ -441,7 +446,7 @@ final class SlothBoard {
         header.addView(toggle, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        editButton = text("Edit", 13f, SlothTheme.accent(), true);
+        editButton = text("Edit", 13f, SlothTheme.readableAccent(), true);
         editButton.setTag("edit-widgets");
         editButton.setGravity(Gravity.CENTER);
         editButton.setPadding(dp(16), 0, dp(16), 0);
@@ -710,7 +715,7 @@ final class SlothBoard {
         meta.setGravity(Gravity.CENTER_VERTICAL);
         meta.addView(text("Saved on this phone", 11.5f, SlothTheme.dim(), false),
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView clear = text("Clear", 13f, SlothTheme.accent(), true);
+        TextView clear = text("Clear", 13f, SlothTheme.readableAccent(), true);
         clear.setContentDescription("Clear the note");
         clear.setGravity(Gravity.CENTER);
         clear.setPadding(dp(14), 0, dp(14), 0);
@@ -982,7 +987,7 @@ final class SlothBoard {
         name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         words.addView(name);
         if (current) {
-            TextView here = text("Current tab", 11f, SlothTheme.accent(), true);
+            TextView here = text("Current tab", 11f, SlothTheme.readableAccent(), true);
             here.setMaxLines(1);
             here.setEllipsize(TextUtils.TruncateAt.END);
             here.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);

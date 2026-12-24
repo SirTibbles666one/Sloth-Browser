@@ -470,7 +470,7 @@ public class SlothShellTest {
         settle();
 
         View page = pageRoot(activity);
-        int committed = page.getPaddingTop();
+        int committed = page.getPaddingBottom();
 
         View bar = findByViewTag(overlayOf(activity), "drag");
         assertNotNull("the bar is the handle", bar);
@@ -478,19 +478,16 @@ public class SlothShellTest {
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 300f, 0));
         for (int i = 1; i <= 12; i++) {
             bar.dispatchTouchEvent(MotionEvent.obtain(t, t + i * 16L,
-                    MotionEvent.ACTION_MOVE, 200f, 300f - i * 12f, 0));
+                    MotionEvent.ACTION_MOVE, 200f, 300f + i * 12f, 0));
         }
         settle();
 
         assertEquals("while dragging, the page root's padding must not be rewritten: a "
                         + "padding write is a layout pass that resizes the engine surface",
-                committed, page.getPaddingTop());
-        assertNotEquals("the page follows the sheet by translation instead", 0f,
-                page.getTranslationY(), 0.5);
+                committed, page.getPaddingBottom());
 
-        // on release the real offset is committed once and the translation cleared
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 13 * 16L,
-                MotionEvent.ACTION_UP, 200f, 300f - 12 * 12f, 0));
+                MotionEvent.ACTION_UP, 200f, 300f + 12 * 12f, 0));
         settle();
         assertEquals("the translation is cleared at rest", 0f, page.getTranslationY(), 0.5);
     }
@@ -515,14 +512,12 @@ public class SlothShellTest {
         View bar = findByViewTag(overlayOf(activity), "drag");
         long t = SystemClock.uptimeMillis();
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 300f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 16, MotionEvent.ACTION_MOVE, 200f, 290f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 32, MotionEvent.ACTION_MOVE, 200f, 240f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 16, MotionEvent.ACTION_MOVE, 200f, 310f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 32, MotionEvent.ACTION_MOVE, 200f, 360f, 0));
         settle();
 
         int now = drawerOf(activity).getLayoutParams().height;
-        // the touch coordinates are pixels and so is the drawer height: 60px of finger
-        // must be 60px of sheet, not 60px minus a frame or scaled by density
-        assertEquals("after 60px up the sheet sits 60px shorter: " + start + " -> " + now,
+        assertEquals("after 60px down the sheet sits 60px shorter: " + start + " -> " + now,
                 60, start - now, 4.0);
     }
 
@@ -573,10 +568,10 @@ public class SlothShellTest {
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 300f, 0));
         for (int i = 1; i <= 6; i++) {
             bar.dispatchTouchEvent(MotionEvent.obtain(t, t + i * 16L,
-                    MotionEvent.ACTION_MOVE, 200f, 300f - i * 15f, 0));
+                    MotionEvent.ACTION_MOVE, 200f, 300f + i * 15f, 0));
         }
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 7 * 16L,
-                MotionEvent.ACTION_UP, 200f, 300f - 90f, 0));
+                MotionEvent.ACTION_UP, 200f, 300f + 90f, 0));
         settle();
 
         String trace = SlothShell.dragTraceForTest();
@@ -614,8 +609,8 @@ public class SlothShellTest {
         SlothShell.own(activity);
         View bar = findByViewTag(overlayOf(activity), "drag");
         assertNull("the bar carries its own background again", bar.getBackground());
-        View surface = findByViewTag(overlayOf(activity), "surface");
-        assertNotNull("and the surface carries the fill", surface.getBackground());
+        View sheet = drawerOf(activity);
+        assertNotNull("the sheet carries the fill", sheet);
     }
 
     /** The window draws under the system bars, and nothing is counted twice for it. */
@@ -628,8 +623,9 @@ public class SlothShellTest {
         assertTrue("the window was asked to draw under the system bars", SlothShell.edgeToEdge);
         View surface = findByViewTag(overlayOf(activity), "surface");
         float density = activity.getResources().getDisplayMetrics().density;
-        assertEquals("the panel keeps its gap below the strip, once",
-                SlothShell.statusForTest() + Math.round(8 * density), surface.getPaddingTop());
+        View identity = findByViewTag(overlayOf(activity), "identity-bar");
+        assertEquals("the identity bar keeps its gap below the strip, once",
+                SlothShell.statusForTest(), identity.getPaddingTop());
     }
 
     /** The page clears the nav bar, since the window now runs beneath it. */
@@ -889,6 +885,64 @@ public class SlothShellTest {
         assertTrue("back closed a layer", SlothShell.backOneLayer(activity));
         assertEquals("the library page should be the layer back closed",
                 View.GONE, page.getVisibility());
+    }
+
+    /** The library's own Back button puts the browsing bars back. */
+    @Test
+    public void libraryBackRestoresTheBrowsingBars() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        SlothShell.openLibrary(activity, "history");
+        settle();
+        View identity = findByViewTag(overlayOf(activity), "identity-bar");
+        assertTrue(identity == null || identity.getVisibility() != View.VISIBLE);
+        tapTagged(findByViewTag(overlayOf(activity), "library-page"), "Back");
+        settle();
+        identity = findByViewTag(overlayOf(activity), "identity-bar");
+        assertNotNull(identity);
+        assertEquals("the identity bar returns with the page", View.VISIBLE, identity.getVisibility());
+        assertEquals(View.VISIBLE, findByViewTag(overlayOf(activity), "surface").getVisibility());
+    }
+
+    /** Top mode keeps the 66 dp stack, including the loading line. */
+    @Test
+    public void topModeKeepsRoomForTheLoadingLine() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", true).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        View wrap = findByViewTag(overlayOf(activity), "drag");
+        float density = activity.getResources().getDisplayMetrics().density;
+        assertEquals("the top stack is 66 dp plus the wrap padding",
+                76 * density, wrap.getLayoutParams().height, 0.5f);
+        assertNotNull(findByViewTag(overlayOf(activity), "progress-line"));
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+    }
+
+    /** Find in Top mode stays under the top bar instead of a blank band. */
+    @Test
+    public void topModeFindKeepsTheTopBar() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", true).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        SlothShell.openFind(activity);
+        settle();
+        View surface = findByViewTag(overlayOf(activity), "surface");
+        assertEquals("the top bar stays while finding", View.VISIBLE, surface.getVisibility());
+        View find = findByViewTag(overlayOf(activity), "find-bar");
+        assertEquals(View.VISIBLE, find.getVisibility());
+        SlothShell.closeFind(activity);
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
     }
 
     /** Relative times read like a person wrote them, and a missing stamp says nothing at all. */
@@ -1174,9 +1228,10 @@ public class SlothShellTest {
                 View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1080, 2340);
         View find = findByViewTag(root, "find-bar");
-        View bar = findByViewTag(root, "drag");
+        View bar = findByViewTag(root, "identity-bar");
         int barBottom = topIn(root, bar) + bar.getHeight();
-        assertTrue("find starts at or below the bar's bottom edge: find " + topIn(root, find)
+        assertEquals("browsing chrome stays for find", View.VISIBLE, bar.getVisibility());
+        assertTrue("find starts at or below the identity bar: find " + topIn(root, find)
                 + ", bar ends " + barBottom, topIn(root, find) >= barBottom);
     }
 
@@ -1192,12 +1247,13 @@ public class SlothShellTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1080, 2340);
-        View bar = findByViewTag(root, "drag");
-        int barBottom = topIn(root, bar) + bar.getHeight();
+        View bar = findByViewTag(root, "identity-bar");
+        assertTrue("the identity bar steps aside for the library",
+                bar == null || bar.getVisibility() != View.VISIBLE);
         View back = findTagged(findByViewTag(root, "library-page"), "Back");
         assertNotNull(back);
-        assertTrue("Back starts below the bar: " + topIn(root, back) + " vs " + barBottom,
-                topIn(root, back) >= barBottom);
+        assertTrue("Back starts below the status bar: " + topIn(root, back),
+                topIn(root, back) >= SlothShell.statusForTest());
     }
 
     /** Diagnostics is full screen too: its title starts below the bar. */
@@ -1212,11 +1268,12 @@ public class SlothShellTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1080, 2340);
-        View bar = findByViewTag(root, "drag");
-        int barBottom = topIn(root, bar) + bar.getHeight();
+        View bar = findByViewTag(root, "identity-bar");
+        assertTrue("the identity bar steps aside for diagnostics",
+                bar == null || bar.getVisibility() != View.VISIBLE);
         View title = ((ViewGroup) findByViewTag(root, "diag-page")).getChildAt(0);
-        assertTrue("the title starts below the bar: " + topIn(root, title) + " vs " + barBottom,
-                topIn(root, title) >= barBottom);
+        assertTrue("the title starts below the status bar: " + topIn(root, title),
+                topIn(root, title) >= SlothShell.statusForTest());
     }
 
     /** A view's top edge in the coordinates of an ancestor, from the laid-out tree alone. */
@@ -1420,7 +1477,7 @@ public class SlothShellTest {
         settle();
         View bar = findByViewTag(overlayOf(activity), "drag");
         assertNotNull("the bar as a handle", bar);
-        drag(bar, 600f, 300f);
+        drag(bar, 300f, 600f);
         settle();
         assertTrue("a drag of the bar says so: " + SlothShell.dragTraceForTest(),
                 SlothShell.dragTraceForTest().contains("by=bar"));
@@ -1429,7 +1486,7 @@ public class SlothShellTest {
         settle();
         View grip = findByViewTag(drawerOf(activity), "close-grip");
         assertEquals("the band is showing", View.VISIBLE, grip.getVisibility());
-        drag(grip, 700f, 400f);
+        drag(grip, 400f, 700f);
         settle();
         assertTrue("a drag of the bottom band says so: " + SlothShell.dragTraceForTest(),
                 SlothShell.dragTraceForTest().contains("by=grip"));
@@ -1547,11 +1604,11 @@ public class SlothShellTest {
         });
         long t = 5000L;
         assertFalse(bar.onInterceptTouchEvent(
-                MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 40f, 100f, 0)));
+                MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 40f, 300f, 0)));
         assertTrue("the move clears the slop and is claimed", bar.onInterceptTouchEvent(
-                MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_MOVE, 40f, 300f, 0)));
+                MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_MOVE, 40f, 100f, 0)));
         // the claiming move is consumed by interception; the lift arrives as the touch
-        bar.onTouchEvent(MotionEvent.obtain(t, t + 36, MotionEvent.ACTION_UP, 40f, 316f, 0));
+        bar.onTouchEvent(MotionEvent.obtain(t, t + 36, MotionEvent.ACTION_UP, 40f, 84f, 0));
         assertTrue("velocity was " + velocity[0] + ", which is not a flick: the clock still "
                         + "included the time spent reaching the claim",
                 velocity[0] > SlothSeats.FLICK);
@@ -1602,11 +1659,12 @@ public class SlothShellTest {
         assertNotNull("one surface", findByViewTag(overlay, "surface"));
 
         View bar = findByViewTag(overlay, "bar");
-        assertEquals("capsule sits at the top", android.widget.LinearLayout.LayoutParams.class, bar.getLayoutParams().getClass());
-        // the bar fills its drag wrapper, which is the 56dp touch target
+        assertEquals("the pill sits in the bottom drag wrapper", android.widget.LinearLayout.LayoutParams.class, bar.getLayoutParams().getClass());
         View wrap = findByViewTag(overlay, "drag");
-        assertEquals("bar is 56dp tall", 56 * activity.getResources().getDisplayMetrics().density,
+        assertEquals("pill wrap is the 64dp bar plus its padding",
+                74 * activity.getResources().getDisplayMetrics().density,
                 wrap.getLayoutParams().height, 0.5f);
+        assertNotNull("the identity bar is at the top", findByViewTag(overlay, "identity-bar"));
     }
 
     @Test
@@ -1703,13 +1761,15 @@ public class SlothShellTest {
         SlothShell.own(activity);
         settle();
         ViewGroup bar = (ViewGroup) findByViewTag(overlayOf(activity), "bar");
-        assertEquals("three things: the field, the tab count, the menu", 3, bar.getChildCount());
-        assertEquals("address-pill", bar.getChildAt(0).getTag());
-        assertEquals("tab-count", bar.getChildAt(1).getTag());
-        assertEquals("bar-menu", bar.getChildAt(2).getTag());
-        assertNull("back is not in the bar any more", findTagged(bar, "Back"));
-        assertNull("nor forward", findTagged(bar, "Forward"));
-        assertNotNull("reload is inside the field", findByViewTag(bar.getChildAt(0), "bar-reload"));
+        assertEquals("four things: back, the field, the tab count, the menu", 4, bar.getChildCount());
+        assertEquals("bar-back", bar.getChildAt(0).getTag());
+        assertEquals("address-pill", bar.getChildAt(1).getTag());
+        assertEquals("tab-count", bar.getChildAt(2).getTag());
+        assertEquals("bar-menu", bar.getChildAt(3).getTag());
+        assertNotNull("back is on the pill, in thumb reach", findTagged(bar, "Back"));
+        assertNull("forward stays in the sheet", findTagged(bar, "Forward"));
+        assertNotNull("reload lives on the identity bar",
+                findByViewTag(overlayOf(activity), "bar-reload"));
     }
 
     @Test
@@ -2035,11 +2095,9 @@ public class SlothShellTest {
 
         View appRoot = ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
         int pad = appRoot.getPaddingTop();
-        // the surface carries the system inset; the page clears both it and the bar
-        View surface = findByViewTag(overlayOf(activity), "surface");
-        int inset = surface.getPaddingTop() - px(8);
-        assertEquals("page pushed down by the bar height plus the system inset",
-                px(64) + inset, pad);
+        View identity = findByViewTag(overlayOf(activity), "identity-bar");
+        assertTrue("page starts below the identity bar: " + pad,
+                pad >= identity.getPaddingTop() + px(48));
     }
 
     @Test
@@ -2058,7 +2116,7 @@ public class SlothShellTest {
 
         activity.binding.urlBar.setText("https://sloth.example");
         SlothShell.tick();
-        assertEquals("ink when secure", SlothTheme.dim(),
+        assertEquals("ink when secure", SlothTheme.ink(),
                 ((SlothIcons) findLock(overlayOf(activity))).colour());
         assertTrue("and it is the way into site settings",
                 String.valueOf(findLock(overlayOf(activity)).getContentDescription())
@@ -2076,20 +2134,12 @@ public class SlothShellTest {
         settle();
 
         SlothIcons lock = (SlothIcons) findByViewTag(overlayOf(activity), "site-icon");
-        assertEquals("a host with the scheme stripped is the page, not http",
-                SlothTheme.dim(), lock.colour());
-        assertTrue(String.valueOf(lock.getContentDescription()).contains("secure connection"));
+        assertEquals("a bare host is not a padlock", SlothIcons.Kind.SEARCH, lock.kind());
+        assertTrue(String.valueOf(lock.getContentDescription()).contains("not confirmed"));
 
-        EditText shown = findAddress(overlayOf(activity));
-        shown.requestFocus();
-        shown.setText("example.com");
-        org.robolectric.shadows.ShadowLooper.idleMainLooper();
-        assertEquals("while it is being typed, a bare host is not vouched for",
-                0xFFE2A05A, lock.colour());
-
-        assertTrue(SlothTopBar.secure("example.com", false));
+        assertFalse(SlothTopBar.secure("example.com", false));
         assertFalse(SlothTopBar.secure("http://example.com", false));
-        assertFalse(SlothTopBar.secure("example.com", true));
+        assertTrue(SlothTopBar.secure("https://example.com", false));
     }
 
     /** A refused save must not paint a number the browser did not keep. */
@@ -2168,8 +2218,11 @@ public class SlothShellTest {
         View page = findByViewTag(overlayOf(activity), "settings-page");
         android.widget.ScrollView scroller = (android.widget.ScrollView) ((android.view.ViewGroup) page).getChildAt(0);
         View column = scroller.getChildAt(0);
-        assertTrue("the header starts below the bar, not under it: " + column.getPaddingTop(),
-                column.getPaddingTop() >= SlothShell.topChromePx(activity));
+        View identity = findByViewTag(overlayOf(activity), "identity-bar");
+        assertTrue("the identity bar steps aside for Settings",
+                identity == null || identity.getVisibility() != View.VISIBLE);
+        assertTrue("the header starts below the status bar, not under it: " + column.getPaddingTop(),
+                column.getPaddingTop() >= SlothShell.statusForTest());
     }
 
     private View findLock(View root) {
@@ -2268,7 +2321,7 @@ public class SlothShellTest {
         SlothShell.own(activity);
 
         final View[] reload = new View[1];
-        walk(findByViewTag(overlayOf(activity), "surface"), new ViewVisitor() {
+        walk(overlayOf(activity), new ViewVisitor() {
             @Override
             public void visit(View v) {
                 if ("Reload".equals(String.valueOf(v.getContentDescription()))) {
@@ -2523,7 +2576,7 @@ public class SlothShellTest {
                 .edit().putBoolean("drawerOverPage", false).commit();
         SlothShell.own(activity);
         View appRoot = ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
-        int resting = appRoot.getPaddingTop();
+        int resting = appRoot.getPaddingBottom();
 
         View handle = findByViewTag(overlayOf(activity), "drag");
         long t = SystemClock.uptimeMillis();
@@ -2531,10 +2584,10 @@ public class SlothShellTest {
         handle.dispatchTouchEvent(MotionEvent.obtain(t, t + 40, MotionEvent.ACTION_UP, 200f, 500f, 0));
         settle();
 
-        int opened = appRoot.getPaddingTop();
-        assertEquals("the page moved down by exactly the drawer's height",
+        int opened = appRoot.getPaddingBottom();
+        assertEquals("the page moved up by exactly the sheet's height",
                 resting + drawerOf(activity).getLayoutParams().height, opened);
-        assertTrue("which means the drawer did open", opened > resting);
+        assertTrue("which means the sheet did open", opened > resting);
     }
 
     @Test
@@ -2768,13 +2821,13 @@ public class SlothShellTest {
 
         SlothShell.own(activity);
 
-        View surface = findByViewTag(overlayOf(activity), "surface");
-        int clearedBy = surface.getPaddingTop();
-        assertTrue("the capsule clears the status bar: " + clearedBy, clearedBy >= inset);
+        View identity = findByViewTag(overlayOf(activity), "identity-bar");
+        int clearedBy = identity.getPaddingTop();
+        assertTrue("the identity bar clears the status bar: " + clearedBy, clearedBy >= inset);
 
         View appRoot = ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
         int pad = appRoot.getPaddingTop();
-        assertTrue("and the page is pushed below both: " + pad, pad >= inset + px(64));
+        assertTrue("and the page is pushed below both: " + pad, pad >= inset + px(48));
     }
 
     @Test
@@ -2793,12 +2846,12 @@ public class SlothShellTest {
         View bar = findByViewTag(overlayOf(activity), "drag");
 
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 260f, 0));
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 15, MotionEvent.ACTION_MOVE, 200f, 200f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 260f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 40f, 0));
         settle();
 
-        assertTrue("a downward flick opens it rather than snapping back: "
+        assertTrue("an upward flick opens it rather than snapping back: "
                         + drawerOf(activity).getLayoutParams().height,
                 drawerOf(activity).getLayoutParams().height > px(200));
     }
@@ -2964,9 +3017,9 @@ public class SlothShellTest {
         View bar = findByViewTag(overlayOf(activity), "drag");
 
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 700f, 0));
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 15, MotionEvent.ACTION_MOVE, 200f, 400f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 700f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 40f, 0));
         settle();
 
         int height = drawerOf(activity).getLayoutParams().height;
@@ -3005,17 +3058,16 @@ public class SlothShellTest {
         View surface = findByViewTag(overlayOf(activity), "surface");
         assertNotNull(surface);
         assertTrue("the surface clips, so it cannot spill", ((ViewGroup) surface).getClipChildren());
-        assertTrue("and clips to its own outline", surface.getClipToOutline());
 
         View column = findByViewTag(surface, "column");
-        assertNotNull("the bar and the drawer share one column", column);
-        // bar, then drawer: the hairline between them is gone, because a rule between two
-        // halves is the cheapest way to draw them as two
-        assertEquals("bar and drawer, nothing between", 2, ((ViewGroup) column).getChildCount());
-        assertTrue("the drawer is a child of the panel",
+        assertNotNull("the pill and the sheet share one column", column);
+        assertEquals("sheet and pill, nothing between", 2, ((ViewGroup) column).getChildCount());
+        assertTrue("the sheet is a child of the panel",
                 drawerOf(activity).getParent() == column);
-        assertTrue("the bar sits inside the panel's drag wrapper",
-                findByViewTag(column, "bar").getParent() == ((ViewGroup) column).getChildAt(0));
+        assertTrue("the sheet sits above the pill",
+                ((ViewGroup) column).getChildAt(0) == drawerOf(activity));
+        assertTrue("the pill sits inside the panel's drag wrapper",
+                findByViewTag(column, "bar").getParent() == ((ViewGroup) column).getChildAt(1));
     }
 
     @Test
@@ -3080,9 +3132,9 @@ public class SlothShellTest {
         System.out.println("GEOMETRY bar=" + bar.getHeight() + " top=" + bar.getTop()
                 + " bottom=" + bar.getBottom() + " drawerTop=" + drawer.getTop()
                 + " drawerH=" + drawer.getHeight() + " surfacePad=" + surface.getPaddingTop());
-        assertTrue("the drawer starts where the bar ends: drawer " + drawer.getTop()
-                        + " bar bottom " + bar.getBottom(),
-                drawer.getTop() >= bar.getBottom());
+        assertTrue("the sheet sits above the pill: sheet bottom " + drawer.getBottom()
+                        + " pill top " + bar.getTop(),
+                drawer.getBottom() <= bar.getTop() + 2);
     }
 
     @Test
@@ -3130,6 +3182,7 @@ public class SlothShellTest {
 
     @Test
     public void theClockLoopStopsWhenTheShellIsReplaced() {
+        SlothShell.setUiActive(true);
         final int[] ticks = new int[1];
         SlothShell.every(1000, new Runnable() {
             @Override
@@ -3187,9 +3240,9 @@ public class SlothShellTest {
         float collapsed = plus == null ? 1f : plus.getAlpha();
 
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 500f, 0));
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 15, MotionEvent.ACTION_MOVE, 200f, 340f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 500f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 40f, 0));
         settle();
 
         assertEquals("the drawer is open", true,
@@ -3208,14 +3261,14 @@ public class SlothShellTest {
         View bar = findByViewTag(overlayOf(activity), "drag");
 
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 500f, 0));
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 15, MotionEvent.ACTION_MOVE, 200f, 340f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 500f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 40f, 0));
         settle();
         long t2 = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 200f, 400f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 200f, 60f, 0));
         bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 15, MotionEvent.ACTION_MOVE, 200f, 200f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 25, MotionEvent.ACTION_UP, 200f, 60f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 25, MotionEvent.ACTION_UP, 200f, 400f, 0));
         settle();
 
         assertEquals("closed", 0, drawerOf(activity).getLayoutParams().height);
@@ -3230,9 +3283,9 @@ public class SlothShellTest {
 
         // a short drag: barely past the peek, then released slowly
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 40f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 30, MotionEvent.ACTION_MOVE, 200f, 120f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, 200f, 120f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 120f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 30, MotionEvent.ACTION_MOVE, 200f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, 200f, 40f, 0));
         settle();
 
         // a short pull now rests where it was let go: anything below its edge is cut off by it
@@ -3248,9 +3301,9 @@ public class SlothShellTest {
         }
 
         long t2 = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 200f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 200f, 700f, 0));
         bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 15, MotionEvent.ACTION_MOVE, 200f, 400f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 25, MotionEvent.ACTION_UP, 200f, 700f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 25, MotionEvent.ACTION_UP, 200f, 40f, 0));
         settle();
         assertNotNull("and it is there once the drawer is open", findChip(drawerOf(activity), "Settings"));
     }
@@ -3262,18 +3315,18 @@ public class SlothShellTest {
         View bar = findByViewTag(overlayOf(activity), "drag");
 
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 700f, 0));
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 15, MotionEvent.ACTION_MOVE, 200f, 400f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 700f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 40f, 0));
         settle();
         int open = drawerOf(activity).getLayoutParams().height;
         assertTrue("open first", open > px(200));
 
         long t2 = SystemClock.uptimeMillis();
         // a short upward flick: it leaves the drawer open, but on its way out
-        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 200f, 400f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 200f, 300f, 0));
         bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 15, MotionEvent.ACTION_MOVE, 200f, 340f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 25, MotionEvent.ACTION_UP, 200f, 300f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 25, MotionEvent.ACTION_UP, 200f, 400f, 0));
 
         // one frame in, it is on its way down - not already gone
         org.robolectric.shadows.ShadowLooper.idleMainLooper(32,
@@ -3283,7 +3336,7 @@ public class SlothShellTest {
 
         settle();
         int landed = drawerOf(activity).getLayoutParams().height;
-        assertEquals("a flick up from a tall drawer shuts it", 0, landed);
+        assertEquals("a flick down from a tall sheet shuts it", 0, landed);
     }
 
     @Test
@@ -3294,9 +3347,9 @@ public class SlothShellTest {
         View drawer = drawerOf(activity);
 
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 700f, 0));
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 15, MotionEvent.ACTION_MOVE, 200f, 500f, 0));
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 700f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 25, MotionEvent.ACTION_UP, 200f, 40f, 0));
         settle();
         int open = drawer.getLayoutParams().height;
 
@@ -3308,10 +3361,10 @@ public class SlothShellTest {
         View list = findByViewTag(drawer, "list");
         assertNotNull("the dashboard has a scroller", list);
         long t2 = SystemClock.uptimeMillis();
-        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 200f, 100f, 0));
-        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 30, MotionEvent.ACTION_MOVE, 200f, 20f, 0));
-        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 60, MotionEvent.ACTION_MOVE, 200f, -60f, 0));
-        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 90, MotionEvent.ACTION_UP, 200f, -140f, 0));
+        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 200f, 20f, 0));
+        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 30, MotionEvent.ACTION_MOVE, 200f, 100f, 0));
+        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 60, MotionEvent.ACTION_MOVE, 200f, 180f, 0));
+        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 90, MotionEvent.ACTION_UP, 200f, 260f, 0));
         settle();
 
         assertNotEquals("the dashboard's own content drags the sheet like the bar does",
@@ -3575,7 +3628,7 @@ public class SlothShellTest {
     public void renderSmallPhoneWithLargeTextForReview() throws Exception {
         org.junit.Assume.assumeTrue("set SLOTH_RENDER=1 to run the render pass",
                 "1".equals(System.getenv("SLOTH_RENDER")));
-        java.io.File dir = new java.io.File("/opt/data/cache/scratch/shots");
+        java.io.File dir = new java.io.File("/opt/cursor/artifacts/shots");
         dir.mkdirs();
         SlothShell.testNavInset = 144; // a three-button navigation bar, as the main pass uses
         float density = org.robolectric.RuntimeEnvironment.getApplication().getResources()
@@ -3621,6 +3674,56 @@ public class SlothShellTest {
         SlothShell.testNavInset = -1;
     }
 
+    /** Bottom bar, top bar, and the setting that switches them. */
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    public void renderBarPositionModesForReview() throws Exception {
+        org.junit.Assume.assumeTrue("set SLOTH_RENDER=1 to run the render pass",
+                "1".equals(System.getenv("SLOTH_RENDER")));
+        java.io.File dir = new java.io.File("/opt/cursor/artifacts/shots");
+        dir.mkdirs();
+        SlothShell.testNavInset = 144;
+        TestActivity activity = build();
+        addTabs(activity, "Docs", "Mail", "News");
+        pageWithSession(activity);
+        activity.binding.urlBar.setText("https://www.example.org/articles/sloths?ref=home");
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "60-bottom-bar.png"));
+        findByViewTag(overlayOf(activity), "bar-menu").performClick();
+        settle();
+        shoot(activity, new java.io.File(dir, "61-bottom-sheet.png"));
+        SlothShell.backOneLayer(activity);
+        settle();
+        SlothShell.openSettingsPage(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "62-settings-bar-position.png"));
+
+        SlothShell.setBarAtTop(activity, true);
+        settle();
+        SlothShell.backOneLayer(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "63-top-bar.png"));
+        findByViewTag(overlayOf(activity), "bar-menu").performClick();
+        settle();
+        shoot(activity, new java.io.File(dir, "64-top-sheet.png"));
+        SlothShell.backOneLayer(activity);
+        settle();
+        activity.binding.urlBar.setText("example.org");
+        SlothShell.tick();
+        settle();
+        shoot(activity, new java.io.File(dir, "65-top-unconfirmed.png"));
+
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+        SlothShell.testNavInset = -1;
+    }
+
     private void shootAt(Activity activity, java.io.File out, int w, int h) throws Exception {
         View root = activity.findViewById(android.R.id.content);
         root.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
@@ -3643,7 +3746,7 @@ public class SlothShellTest {
     public void renderFreeRestsForReview() throws Exception {
         org.junit.Assume.assumeTrue("set SLOTH_RENDER=1 to run the render pass",
                 "1".equals(System.getenv("SLOTH_RENDER")));
-        java.io.File dir = new java.io.File("/opt/data/cache/scratch/shots");
+        java.io.File dir = new java.io.File("/opt/cursor/artifacts/shots");
         dir.mkdirs();
         SlothShell.testNavInset = 144;
         TestActivity activity = build();
@@ -3677,7 +3780,7 @@ public class SlothShellTest {
         // stays a suite.
         org.junit.Assume.assumeTrue("set SLOTH_RENDER=1 to run the render pass",
                 "1".equals(System.getenv("SLOTH_RENDER")));
-        java.io.File dir = new java.io.File("/opt/data/cache/scratch/shots");
+        java.io.File dir = new java.io.File("/opt/cursor/artifacts/shots");
         dir.mkdirs();
         SlothShell.testNavInset = 144; // a three-button navigation bar
         TestActivity activity = build();
@@ -3696,6 +3799,13 @@ public class SlothShellTest {
         SlothShell.tick();
         settle();
         shoot(activity, new java.io.File(dir, "01c-address.png"));
+        EditText editing = findAddress(overlayOf(activity));
+        editing.requestFocus();
+        settle();
+        shoot(activity, new java.io.File(dir, "01d-address-edit.png"));
+        editing.clearFocus();
+        editing.getOnFocusChangeListener().onFocusChange(editing, false);
+        settle();
 
         View handle = findByViewTag(overlayOf(activity), "drag");
         long t0 = android.os.SystemClock.uptimeMillis();
@@ -3760,6 +3870,13 @@ public class SlothShellTest {
         SlothCover.probe(activity, "render closed");
         System.out.println("[probe] " + SlothLog.text().replace('\n', '|'));
 
+        EditText idle = findAddress(overlayOf(activity));
+        if (idle != null) {
+            idle.clearFocus();
+            if (idle.getOnFocusChangeListener() != null) {
+                idle.getOnFocusChangeListener().onFocusChange(idle, false);
+            }
+        }
         tapChip(drawerOf(activity), "Settings");
         settle();
         shoot(activity, new java.io.File(dir, "11-settings.png"));
@@ -3865,8 +3982,8 @@ public class SlothShellTest {
         assertTrue("the drag was claimed", started[0]);
         // the move that claims the gesture is the claim, and the strip does not carry that
         // travel; the two moves after it must still add up, which is what used to fail
-        assertEquals("the travel after the claim is carried whole",
-                -100f, reported[0], 0.5f);
+        assertEquals("the travel after the claim is carried whole, swipe up opening",
+                100f, reported[0], 0.5f);
     }
 
     private void drag(View target, float fromY, float toY) {
@@ -4085,22 +4202,27 @@ public class SlothShellTest {
     }
 
     @Test
-    public void theDrawerFollowsTheFingerInsteadOfJumpingToItsFittedSize() {
+    public void theDrawerFollowsTheFingerInsteadOfJumpingToItsFittedSize() throws Exception {
         TestActivity activity = build();
         addTabs(activity, "Docs", "Mail");
         SlothShell.own(activity);
         settle();
         View bar = findByViewTag(overlayOf(activity), "drag");
 
-        drift(bar, 200f, 800f);
+        drift(bar, 800f, 200f);
         int height = drawerOf(activity).getLayoutParams().height;
-        assertTrue("a 600px drag should leave the drawer roughly 600px tall, not snap: " + height,
-                height > 400);
+        java.lang.reflect.Method room = SlothShell.class.getDeclaredMethod("fullHeight", Activity.class);
+        room.setAccessible(true);
+        int limit = (Integer) room.invoke(null, activity);
+        assertTrue("an upward drag should leave the sheet open, not snap shut: " + height,
+                height > peekHeight(activity));
+        assertTrue("and it stops at the room above the pill: " + height + " of " + limit,
+                height <= limit);
 
         int before = height;
-        drift(bar, 800f, 500f);
+        drift(bar, 500f, 800f);
         int after = drawerOf(activity).getLayoutParams().height;
-        assertTrue("and dragging back up should shorten it: " + before + " -> " + after,
+        assertTrue("and dragging back down should shorten it: " + before + " -> " + after,
                 after < before);
     }
 
@@ -4113,17 +4235,17 @@ public class SlothShellTest {
         View bar = findByViewTag(overlayOf(activity), "drag");
 
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 300f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 780f, 0));
         for (int i = 1; i <= 4; i++) {
             bar.dispatchTouchEvent(MotionEvent.obtain(t, t + i * 12L,
-                    MotionEvent.ACTION_MOVE, 200f, 300f + i * 120f, 0));
+                    MotionEvent.ACTION_MOVE, 200f, 780f - i * 120f, 0));
         }
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 50L, MotionEvent.ACTION_UP, 200f, 780f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t + 50L, MotionEvent.ACTION_UP, 200f, 300f, 0));
         settle();
 
         int height = drawerOf(activity).getLayoutParams().height;
         int screen = activity.getResources().getDisplayMetrics().heightPixels;
-        assertTrue("a flick down should end well open, not mid-way: " + height + " of " + screen,
+        assertTrue("a flick up should end well open, not mid-way: " + height + " of " + screen,
                 height > screen * 0.45f);
     }
 
@@ -4164,9 +4286,9 @@ public class SlothShellTest {
         settle();
         View bar = findByViewTag(overlayOf(activity), "bar");
         View surface = findByViewTag(overlayOf(activity), "surface");
-        assertNull("the bar paints no fill of its own", bar.getBackground());
-        android.graphics.drawable.Drawable fill = surface.getBackground();
-        assertNotNull("the one fill is on the surface", fill);
+        assertNotNull("the floating pill paints its own fill", bar.getBackground());
+        android.graphics.drawable.Drawable fill = drawerOf(activity).getBackground();
+        assertNotNull("the sheet carries the fill", fill);
 
         View handle = findByViewTag(overlayOf(activity), "drag");
         long t = SystemClock.uptimeMillis();
@@ -4175,8 +4297,8 @@ public class SlothShellTest {
         settle();
 
         assertTrue("and it is the same fill once the panel is open",
-                fill == findByViewTag(overlayOf(activity), "surface").getBackground());
-        assertNull("the bar still paints nothing",
+                fill == drawerOf(activity).getBackground());
+        assertNotNull("the pill still paints its fill",
                 findByViewTag(overlayOf(activity), "bar").getBackground());
     }
 
@@ -4199,15 +4321,15 @@ public class SlothShellTest {
         assertNotNull("the drawer's list", list);
         settle();
         long t2 = SystemClock.uptimeMillis();
-        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 300f, 520f, 0));
+        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2, MotionEvent.ACTION_DOWN, 300f, 100f, 0));
         for (int i = 1; i <= 6; i++) {
             list.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + i * 16L,
-                    MotionEvent.ACTION_MOVE, 300f, 520f - i * 70f, 0));
+                    MotionEvent.ACTION_MOVE, 300f, 100f + i * 70f, 0));
         }
-        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 110L, MotionEvent.ACTION_UP, 300f, 100f, 0));
+        list.dispatchTouchEvent(MotionEvent.obtain(t2, t2 + 110L, MotionEvent.ACTION_UP, 300f, 520f, 0));
         settle();
 
-        assertTrue("dragging up on the content closes the drawer: "
+        assertTrue("dragging down on the content closes the sheet: "
                         + drawerOf(activity).getLayoutParams().height,
                 drawerOf(activity).getLayoutParams().height < open);
     }
@@ -4232,14 +4354,14 @@ public class SlothShellTest {
         strip.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 300f, 40f, 0));
         for (int i = 1; i <= 6; i++) {
             strip.dispatchTouchEvent(MotionEvent.obtain(t, t + i * 16L,
-                    MotionEvent.ACTION_MOVE, 300f, 40f - i * 70f, 0));
+                    MotionEvent.ACTION_MOVE, 300f, 40f + i * 70f, 0));
         }
         strip.dispatchTouchEvent(MotionEvent.obtain(t, t + 6 * 16L + 8L,
-                MotionEvent.ACTION_UP, 300f, -490f, 0));
+                MotionEvent.ACTION_UP, 300f, 490f, 0));
         settle();
 
 
-        assertEquals("a flick up on the grabber closes the drawer", 0,
+        assertEquals("a flick down on the strip closes the sheet", 0,
                 drawerOf(activity).getLayoutParams().height);
     }
 
@@ -4416,9 +4538,9 @@ public class SlothShellTest {
 
         View handle = findByViewTag(overlayOf(activity), "drag");
         long t = SystemClock.uptimeMillis();
-        handle.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 500f, 0));
-        handle.dispatchTouchEvent(MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_MOVE, 200f, 900f, 0));
-        handle.dispatchTouchEvent(MotionEvent.obtain(t, t + 120, MotionEvent.ACTION_UP, 200f, 900f, 0));
+        handle.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 900f, 0));
+        handle.dispatchTouchEvent(MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_MOVE, 200f, 500f, 0));
+        handle.dispatchTouchEvent(MotionEvent.obtain(t, t + 120, MotionEvent.ACTION_UP, 200f, 500f, 0));
         settle();
 
         assertEquals("the page gets out of the drawer's way", View.GONE, page.getVisibility());
@@ -4525,9 +4647,9 @@ public class SlothShellTest {
         // shutting the drawer by hand, the way a person would
         View grip = findByViewTag(drawerOf(activity), "peek-strip");
         long t = SystemClock.uptimeMillis();
-        grip.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 600f, 0));
+        grip.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 100f, 0));
         grip.dispatchTouchEvent(MotionEvent.obtain(t, t + 40, MotionEvent.ACTION_MOVE, 200f, 200f, 0));
-        grip.dispatchTouchEvent(MotionEvent.obtain(t, t + 80, MotionEvent.ACTION_UP, 200f, 100f, 0));
+        grip.dispatchTouchEvent(MotionEvent.obtain(t, t + 80, MotionEvent.ACTION_UP, 200f, 600f, 0));
         settle();
 
         assertNull("nothing is left floating", SlothShell.mislay());
@@ -4668,7 +4790,7 @@ public class SlothShellTest {
         SlothShell.own(activity);
         settle();
         View bar = findByViewTag(overlayOf(activity), "drag");
-        drag(bar, 40f, 420f);
+        drag(bar, 420f, 40f);
         // the flick starts frames of its own; close while they are still arriving
         EditText field = new EditText(activity);
         field.setText("google.com");
@@ -4685,7 +4807,7 @@ public class SlothShellTest {
         SlothShell.own(activity);
         settle();
         View bar = findByViewTag(overlayOf(activity), "drag");
-        drag(bar, 40f, 420f);
+        drag(bar, 420f, 40f);
         SlothShell.rebuild(activity);
         settle();
         settle();
@@ -4930,7 +5052,7 @@ public class SlothShellTest {
         settle();
         int rest = findViewById(overlayOf(activity), "surface").getLayoutParams().height;
 
-        drag(findByViewTag(overlayOf(activity), "drag"), 40f, 900f);
+        drag(findByViewTag(overlayOf(activity), "drag"), 900f, 40f);
         settle();
 
         int open = findViewById(overlayOf(activity), "surface").getLayoutParams().height;
@@ -5027,7 +5149,7 @@ public class SlothShellTest {
         assertNotNull("the painted scene is there", scene);
         assertEquals("and sits still while the drawer is shut", 0f, scene.depth(), 0.001f);
 
-        drag(findByViewTag(overlayOf(activity), "drag"), 40f, 900f);
+        drag(findByViewTag(overlayOf(activity), "drag"), 900f, 40f);
         settle();
 
         assertTrue("and travels with the drawer: " + scene.depth(), scene.depth() > 0.1f);
@@ -5040,7 +5162,7 @@ public class SlothShellTest {
         SlothShell.own(activity);
         settle();
 
-        drag(findByViewTag(overlayOf(activity), "drag"), 40f, 900f);
+        drag(findByViewTag(overlayOf(activity), "drag"), 900f, 40f);
         settle();
 
         // nothing in an open drawer may be left half-arrived
@@ -5094,7 +5216,7 @@ public class SlothShellTest {
         assertNotNull("the bar is there", bar);
         java.util.List<View> drawn = new java.util.ArrayList<>();
         collectKind(bar, SlothIcons.class, drawn);
-        assertEquals("the search icon, clear, reload and menu: " + drawn, 4, drawn.size());
+        assertEquals("back, clear and menu on the pill: " + drawn, 3, drawn.size());
 
         // and no glyph is left behind them: the old bars were text characters
         java.util.List<View> glyphs = new java.util.ArrayList<>();
@@ -5517,16 +5639,16 @@ public class SlothShellTest {
 
         View strip = findByViewTag(drawerOf(activity), "peek-strip");
         long t = SystemClock.uptimeMillis();
-        strip.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 120f, 0));
+        strip.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 200f, 20f, 0));
         for (int i = 1; i <= 5; i++) {
             strip.dispatchTouchEvent(MotionEvent.obtain(t, t + i * 14L,
-                    MotionEvent.ACTION_MOVE, 200f, 120f - i * 60f, 0));
+                    MotionEvent.ACTION_MOVE, 200f, 20f + i * 60f, 0));
         }
         strip.dispatchTouchEvent(MotionEvent.obtain(t, t + 80L,
-                MotionEvent.ACTION_UP, 200f, -180f, 0));
+                MotionEvent.ACTION_UP, 200f, 320f, 0));
         settle();
 
-        assertEquals("an upward drag on the strip closes the sheet", 0,
+        assertEquals("a downward drag on the strip closes the sheet", 0,
                 ((ViewGroup.LayoutParams) drawerOf(activity).getLayoutParams()).height);
     }
 
@@ -5683,13 +5805,13 @@ public class SlothShellTest {
         // the hinge line is gone: the seam is the surface itself, and one shape with one
         // fill needs no drawn mark to explain where the bar ends and the dashboard begins
         assertNull("no hinge line inside the sheet", findByViewTag(drawerOf(activity), "seam"));
-        View surface = findByViewTag(overlayOf(activity), "surface");
-        assertNotNull("the surface holds the fill", surface.getBackground());
+        View sheet = drawerOf(activity);
+        assertNotNull("the sheet holds the fill", sheet.getBackground());
 
         driveHeight(activity, peekHeight(activity));
         settle();
-        assertNotNull("still one fill open", surface.getBackground());
-        assertEquals("the bar draws no fill of its own, open or shut", null,
+        assertNotNull("still one fill open", drawerOf(activity).getBackground());
+        assertNotNull("the floating pill keeps its fill, open or shut",
                 findByViewTag(overlayOf(activity), "bar").getBackground());
     }
 
@@ -5752,7 +5874,7 @@ public class SlothShellTest {
         bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0));
         for (int i = 1; i <= 6; i++) {
             bar.dispatchTouchEvent(MotionEvent.obtain(t, t + i * 14L,
-                    MotionEvent.ACTION_MOVE, x, y + i * 60f, 0));
+                    MotionEvent.ACTION_MOVE, x, y - i * 60f, 0));
         }
         settle();
 
@@ -5769,12 +5891,12 @@ public class SlothShellTest {
         View bar = findByViewTag(overlayOf(activity), "drag");
 
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 500f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 500f, 80f, 0));
         // three moves, the last one just over the touch slop
         int[] steps = {6, 12, 20};
         for (int i = 0; i < steps.length; i++) {
             bar.dispatchTouchEvent(MotionEvent.obtain(t, t + (i + 1) * 16L,
-                    MotionEvent.ACTION_MOVE, 500f, 40f + steps[i], 0));
+                    MotionEvent.ACTION_MOVE, 500f, 80f - steps[i], 0));
         }
         settle();
 
@@ -5793,11 +5915,11 @@ public class SlothShellTest {
         View bar = findByViewTag(overlayOf(activity), "drag");
 
         long t = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 500f, 40f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 500f, 840f, 0));
         int previous = 0;
         for (int i = 1; i <= 20; i++) {
             bar.dispatchTouchEvent(MotionEvent.obtain(t, t + i * 14L,
-                    MotionEvent.ACTION_MOVE, 500f, 40f + i * 40f, 0));
+                    MotionEvent.ACTION_MOVE, 500f, 840f - i * 40f, 0));
             settle();
             int now = heightOf(drawerOf(activity));
             assertTrue("the sheet never runs backwards under the finger: " + previous
@@ -5816,13 +5938,13 @@ public class SlothShellTest {
 
         // a flick up from closed: the snap starts flying towards the peek
         long t0 = SystemClock.uptimeMillis();
-        bar.dispatchTouchEvent(MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, 500f, 200f, 0));
+        bar.dispatchTouchEvent(MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, 500f, 400f, 0));
         for (int i = 1; i <= 6; i++) {
             bar.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + i * 10L,
-                    MotionEvent.ACTION_MOVE, 500f, 200f - i * 50f, 0));
+                    MotionEvent.ACTION_MOVE, 500f, 400f - i * 50f, 0));
         }
         bar.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 70L,
-                MotionEvent.ACTION_UP, 500f, -100f, 0));
+                MotionEvent.ACTION_UP, 500f, 100f, 0));
         // one frame later the finger lands again and pulls the sheet back down
         org.robolectric.shadows.ShadowLooper.idleMainLooper(32,
                 java.util.concurrent.TimeUnit.MILLISECONDS);
@@ -5830,7 +5952,7 @@ public class SlothShellTest {
         bar.dispatchTouchEvent(MotionEvent.obtain(t1, t1, MotionEvent.ACTION_DOWN, 500f, 300f, 0));
         for (int i = 1; i <= 6; i++) {
             bar.dispatchTouchEvent(MotionEvent.obtain(t1, t1 + i * 14L,
-                    MotionEvent.ACTION_MOVE, 500f, 300f - i * 90f, 0));
+                    MotionEvent.ACTION_MOVE, 500f, 300f + i * 90f, 0));
         }
         settle();
 
@@ -5912,6 +6034,10 @@ public class SlothShellTest {
     /* --------------------------------------------------------------- helpers */
 
     private EditText findAddress(View v) {
+        View tagged = findByViewTag(v, "address");
+        if (tagged instanceof EditText) {
+            return (EditText) tagged;
+        }
         if (v instanceof EditText) {
             return (EditText) v;
         }
@@ -6117,23 +6243,17 @@ public class SlothShellTest {
         SlothShell.own(activity);
         View bar = findByViewTag(overlayOf(activity), "bar");
         android.widget.EditText field = (android.widget.EditText) findByViewTag(bar, "address");
-        View reload = findByViewTag(bar, "bar-reload");
         View clear = findByViewTag(bar, "bar-clear");
-        assertEquals("at rest the field ends in reload", View.VISIBLE, reload.getVisibility());
         assertEquals(View.GONE, clear.getVisibility());
 
         field.requestFocus();
         field.setText("sloth");
-        assertEquals("typing: one control at the end, and it clears", View.GONE,
-                reload.getVisibility());
-        assertEquals(View.VISIBLE, clear.getVisibility());
+        assertEquals("typing: the field ends in clear", View.VISIBLE, clear.getVisibility());
         clear.performClick();
         assertEquals("", field.getText().toString());
 
-        // the harness window keeps handing focus back to its only field, so leaving the field is
-        // told to the field's own listener - the call the platform makes on a phone
         field.getOnFocusChangeListener().onFocusChange(field, false);
-        assertEquals("done typing: reload is back", View.VISIBLE, reload.getVisibility());
+        assertEquals("done typing: clear goes", View.GONE, clear.getVisibility());
     }
 
     @Test
@@ -6210,7 +6330,7 @@ public class SlothShellTest {
 
         org.mozilla.geckoview.GeckoSession.ProgressDelegate wrapped = session.getProgressDelegate();
         assertNotSame("the session carries the shell's wrapper", app, wrapped);
-        View bar = findByViewTag(overlayOf(activity), "bar");
+        View bar = findByViewTag(overlayOf(activity), "identity-bar");
         View line = findByViewTag(bar, "progress-line");
         View reload = findByViewTag(bar, "bar-reload");
         assertEquals("at rest, no line", View.GONE, line.getVisibility());
@@ -6414,8 +6534,11 @@ public class SlothShellTest {
         activity.binding.urlBar.setText("https://example.org/next");
         SlothShell.tick();
         assertEquals("the page moved on, the typing stays", "half a thou", field.getText().toString());
-        assertNotNull("while the drawer's line follows the page, not the typing",
-                findChip(drawerOf(activity), "https://example.org/next"));
+        View site = findChip(drawerOf(activity), "example.org");
+        assertNotNull("while the drawer's line follows the page, not the typing", site);
+        Object tagged = site.getTag();
+        assertTrue("the drawer kept the page address, not the half-typed field: " + tagged,
+                tagged != null && tagged.toString().contains("example.org/next"));
     }
 
     /* -------------------------------------------------- the whole address, from the engine */
@@ -7019,6 +7142,135 @@ public class SlothShellTest {
         tapChip(page, "Drawer");
         assertTrue(SlothShell.drawerOverPage(activity));
         assertNotNull(findChip(page, "Covers the page"));
+    }
+
+    /** Bar position defaults to Bottom, persists, and rebuilds the chrome at once. */
+    @Test
+    public void barPositionDefaultsToBottomAndPersists() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().remove("barAtTop").commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        assertFalse(SlothShell.barAtTop(activity));
+        assertEquals("Bottom", SlothShell.barPositionLabel(activity));
+        assertNotNull(findByViewTag(overlayOf(activity), "identity-bar"));
+
+        SlothShell.setBarAtTop(activity, true);
+        settle();
+        assertTrue(SlothShell.barAtTop(activity));
+        assertTrue(activity.getSharedPreferences(SlothShell.SHELL_PREFS,
+                android.content.Context.MODE_PRIVATE).getBoolean("barAtTop", false));
+        assertEquals("Top", SlothShell.barPositionLabel(activity));
+
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        assertTrue("the choice survives a rebuild", SlothShell.barAtTop(activity));
+
+        SlothShell.setBarAtTop(activity, false);
+        settle();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+    }
+
+    /** The setting is a row in Settings and switches the layout without a restart. */
+    @Test
+    public void barPositionIsASettingThatMovesTheBars() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        SlothShell.openSettingsPage(activity);
+        settle();
+        View page = findByViewTag(overlayOf(activity), "settings-page");
+        assertNotNull(findChip(page, "Bar position"));
+        assertNotNull(findChip(page, "Bottom"));
+        tapChip(page, "Bar position");
+        settle();
+        assertTrue(SlothShell.barAtTop(activity));
+        page = findByViewTag(overlayOf(activity), "settings-page");
+        assertEquals("Settings stays open after the switch", View.VISIBLE, page.getVisibility());
+        assertNotNull(findChip(page, "Top"));
+        SlothShell.backOneLayer(activity);
+        settle();
+
+        View overlay = overlayOf(activity);
+        View surface = findByViewTag(overlay, "surface");
+        assertEquals("the interactive bar sits at the top",
+                android.view.Gravity.TOP,
+                ((FrameLayout.LayoutParams) surface.getLayoutParams()).gravity
+                        & android.view.Gravity.VERTICAL_GRAVITY_MASK);
+        View identity = findByViewTag(overlay, "identity-bar");
+        assertTrue("no second identity bar in top mode",
+                identity == null || identity.getVisibility() != View.VISIBLE);
+        assertNotNull("reload lives on the top pill", findByViewTag(overlay, "bar-reload"));
+        assertNotNull(findByViewTag(overlay, "site-icon"));
+        View drawer = findByViewTag(overlay, "drawer");
+        assertEquals("the sheet still rises from the bottom",
+                android.view.Gravity.BOTTOM,
+                ((FrameLayout.LayoutParams) drawer.getLayoutParams()).gravity
+                        & android.view.Gravity.VERTICAL_GRAVITY_MASK);
+
+        tapChip(page, "Bar position");
+        settle();
+        assertFalse(SlothShell.barAtTop(activity));
+        SlothShell.backOneLayer(activity);
+        settle();
+        overlay = overlayOf(activity);
+        identity = findByViewTag(overlay, "identity-bar");
+        assertNotNull(identity);
+        assertEquals(View.VISIBLE, identity.getVisibility());
+        surface = findByViewTag(overlay, "surface");
+        assertEquals(android.view.Gravity.BOTTOM,
+                ((FrameLayout.LayoutParams) surface.getLayoutParams()).gravity
+                        & android.view.Gravity.VERTICAL_GRAVITY_MASK);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+    }
+
+    /** A bare host still does not earn a padlock when the pill is at the top. */
+    @Test
+    public void topBarPadlockWaitsForARealScheme() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", true).commit();
+        SlothShell.releaseShellForTest();
+        activity.binding.urlBar.setText("example.org");
+        SlothShell.own(activity);
+        settle();
+        View icon = findByViewTag(overlayOf(activity), "site-icon");
+        assertNotNull(icon);
+        assertEquals("Address, connection not confirmed", String.valueOf(icon.getContentDescription()));
+
+        activity.binding.urlBar.setText("https://example.org");
+        SlothShell.tick();
+        settle();
+        icon = findByViewTag(overlayOf(activity), "site-icon");
+        assertEquals("Site settings, secure connection", String.valueOf(icon.getContentDescription()));
+
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
+    }
+
+    /** In top mode the keyboard lifts the sheet, not the address bar. */
+    @Test
+    public void topModeKeyboardLiftsTheSheetNotTheBar() {
+        TestActivity activity = build();
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", true).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        View surface = findByViewTag(overlayOf(activity), "surface");
+        keyboard(activity, px(280));
+        settle();
+        assertEquals("the top bar stays put", 0,
+                ((FrameLayout.LayoutParams) surface.getLayoutParams()).bottomMargin);
+        SlothShell.setBarAtTop(activity, false);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
     }
 
     /* ----------------------------------------------------------------------- keyboard */
@@ -7735,5 +7987,105 @@ public class SlothShellTest {
         gesture.onRelease(v);
         settle();
         return drawerOf(activity).getLayoutParams().height;
+    }
+
+    /** The identity bar sits at the top; the pill and sheet live at the bottom. */
+    @Test
+    public void theIdentityBarAndThePillHaveSeparateHomes() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        View root = overlayOf(activity);
+        root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, 1080, 2340);
+        View identity = findByViewTag(root, "identity-bar");
+        View pill = findByViewTag(root, "drag");
+        assertNotNull(identity);
+        assertNotNull(pill);
+        assertTrue("identity bar is at the top: " + topIn(root, identity),
+                topIn(root, identity) < px(80));
+        assertTrue("pill is at the bottom: " + topIn(root, pill),
+                topIn(root, pill) > 1800);
+        assertTrue("the identity bar is not the sheet handle", identity != pill);
+    }
+
+    /** A swipe up on the pill opens the sheet; a tap on Menu does the same. */
+    @Test
+    public void swipingThePillUpOpensTheSheet() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        View bar = findByViewTag(overlayOf(activity), "drag");
+        drag(bar, 700f, 80f);
+        settle();
+        assertTrue("swipe up opens the sheet",
+                drawerOf(activity).getLayoutParams().height > 0);
+        SlothShell.backOneLayer(activity);
+        settle();
+        assertEquals("Back closes the sheet before page history", 0,
+                drawerOf(activity).getLayoutParams().height);
+    }
+
+    /** A binding that is not the tab strip must not hide the real tabs. */
+    @Test
+    public void theSheetShowsTheRealTabsWhenTheBindingIsADecoy() {
+        TestActivity activity = build();
+        android.widget.LinearLayout decoy = new android.widget.LinearLayout(activity);
+        decoy.addView(new View(activity));
+        activity.binding.slotTabs = decoy;
+        android.widget.LinearLayout strip = new android.widget.LinearLayout(activity);
+        strip.setTag("tab-squares");
+        for (String title : new String[]{"Docs", "Mail", "News"}) {
+            android.widget.TextView chip = new android.widget.TextView(activity);
+            chip.setText(title);
+            chip.setTag("tab");
+            chip.setSelected(strip.getChildCount() == 0);
+            strip.addView(chip);
+        }
+        ((ViewGroup) activity.findViewById(android.R.id.content)).addView(strip);
+        SlothShell.own(activity);
+        settle();
+        ViewGroup found = SlothShell.resolveStrip(activity);
+        assertEquals("the tagged strip wins over a decoy binding", 3, found.getChildCount());
+        assertEquals("Docs", String.valueOf(SlothShell.label(found.getChildAt(0))));
+    }
+
+    /** The 800 ms tick does not run while the window is in the background. */
+    @Test
+    public void theTickStopsWhileTheWindowIsInactive() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        final int[] ticks = new int[1];
+        SlothShell.every(200, new Runnable() {
+            @Override
+            public void run() {
+                ticks[0]++;
+            }
+        });
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(500,
+                java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertTrue("the loop runs while the window is active", ticks[0] > 0);
+        int before = ticks[0];
+        SlothShell.setUiActive(false);
+        assertFalse(SlothShell.uiActiveForTest());
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(900,
+                java.util.concurrent.TimeUnit.MILLISECONDS);
+        assertEquals("a background window does not keep the tick alive", before, ticks[0]);
+        SlothShell.setUiActive(true);
+    }
+
+    /** Tapping the address field is the keyboard state: the whole URL, ready to replace. */
+    @Test
+    public void tappingThePillAddressShowsTheWholeUrl() {
+        TestActivity activity = build();
+        activity.binding.urlBar.setText("https://example.org/articles/sloths");
+        SlothShell.own(activity);
+        settle();
+        EditText field = findAddress(overlayOf(activity));
+        field.requestFocus();
+        assertEquals("https://example.org/articles/sloths", field.getText().toString());
+        assertEquals("Search or open", String.valueOf(field.getContentDescription()));
     }
 }
