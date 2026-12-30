@@ -95,7 +95,7 @@ public class SlothSheetScroll extends ScrollView {
                     dragging = true;
                     holdTheGesture(true);
                     // the scroller knows where the finger landed and where it is now
-                    listener.onDragStart(e.getY(), dy);
+                    listener.onDragStart(e.getY(), -dy);
                     downY = e.getY();
                     // the claim point is also where the speed is measured from, or the
                     // first move after it reads as a jump from wherever the finger started
@@ -147,14 +147,14 @@ public class SlothSheetScroll extends ScrollView {
                         canScrollVertically(-1), canScrollVertically(1))) {
                     dragging = true;
                     holdTheGesture(true);
-                    listener.onDragStart(e.getY(), dy);
+                    listener.onDragStart(e.getY(), -dy);
                     downY = e.getY();
                     lastY = e.getY();
                     lastT = e.getEventTime();
                     dy = 0;
                 }
                 if (dragging) {
-                    listener.onDrag(dy);
+                    listener.onDrag(-dy);
                     lastY = e.getY();
                     lastT = e.getEventTime();
                     return true;
@@ -166,7 +166,7 @@ public class SlothSheetScroll extends ScrollView {
                 // sheet: reporting one closed the drawer whenever the list was scrolled
                 // upwards, which read as the drawer shutting itself for no reason
                 if (dragging) {
-                    listener.onRelease(velocity(e.getY(), e.getEventTime()));
+                    listener.onRelease(-velocity(e.getY(), e.getEventTime()));
                 }
                 dragging = false;
                 holdTheGesture(false);

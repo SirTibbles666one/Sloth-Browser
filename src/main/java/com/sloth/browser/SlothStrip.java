@@ -168,6 +168,7 @@ final class SlothStrip {
         bg.setColor(current ? SlothTheme.accent() : SlothTheme.card());
         bg.setStroke(Math.max(1, dp(1)), current ? SlothTheme.accent() : SlothTheme.hairline(0x33));
         tile.setBackground(bg);
+        tile.setForeground(pressWash());
         TextView initial = new TextView(activity);
         String text = title == null ? "" : title.toString().trim();
         initial.setText(text.isEmpty() ? "?" : text.substring(0, 1).toUpperCase(Locale.UK));
@@ -195,6 +196,7 @@ final class SlothStrip {
         bg.setShape(GradientDrawable.OVAL);
         bg.setColor(fill);
         box.setBackground(bg);
+        box.setForeground(pressWash());
         box.setContentDescription(label);
         box.setClickable(true);
         box.setFocusable(true);
@@ -205,6 +207,20 @@ final class SlothStrip {
         lp.rightMargin = dp(8);
         box.setLayoutParams(lp);
         return box;
+    }
+
+    private android.graphics.drawable.Drawable pressWash() {
+        android.graphics.drawable.StateListDrawable states =
+                new android.graphics.drawable.StateListDrawable();
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setCornerRadius(dp(12));
+        pressed.setColor(SlothTheme.lineAt(0x33));
+        GradientDrawable idle = new GradientDrawable();
+        idle.setCornerRadius(dp(12));
+        idle.setColor(0);
+        states.addState(new int[]{android.R.attr.state_pressed}, pressed);
+        states.addState(new int[]{}, idle);
+        return states;
     }
 
     private int dp(int value) {

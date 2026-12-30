@@ -153,11 +153,45 @@ public final class SlothTheme {
     }
 
     static int dim() {
-        return PALETTES[index][4];
+        int colour = PALETTES[index][4];
+        // secondary ink has to stay readable on the card, not only pretty on the board
+        int guard = 0;
+        while (contrast(colour, card()) < 4.5 && guard++ < 8) {
+            colour = light() ? darken(colour, 0.08f) : lighten(colour, 0.08f);
+        }
+        return colour;
+    }
+
+    static double contrast(int a, int b) {
+        double la = luminance(a);
+        double lb = luminance(b);
+        double hi = Math.max(la, lb);
+        double lo = Math.min(la, lb);
+        return (hi + 0.05) / (lo + 0.05);
     }
 
     static int accent() {
         return PALETTES[index][5];
+    }
+
+    /** Accent dark enough to read as text on the card, including the light palettes. */
+    static int readableAccent() {
+        int colour = accent();
+        int guard = 0;
+        while (contrast(colour, card()) < 4.5 && guard++ < 10) {
+            colour = darken(colour, 0.08f);
+        }
+        return colour;
+    }
+
+    /** Accent fill dark enough that accentInk on it meets WCAG AA. */
+    static int accentFill() {
+        int colour = accent();
+        int guard = 0;
+        while (contrast(accentInk(), colour) < 4.5 && guard++ < 10) {
+            colour = darken(colour, 0.08f);
+        }
+        return colour;
     }
 
     static int accentInk() {

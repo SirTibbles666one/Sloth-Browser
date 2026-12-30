@@ -68,13 +68,14 @@ final class SlothLibrary {
         Page page = new Page(activity);
         page.setTag("library-page");
         page.setBackgroundColor(SlothTheme.bg());
+        page.setPadding(0, 0, 0, SlothShell.modalBottomPx(activity));
 
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         // the page is full screen but the bar floats over its top: start below both the
         // status bar and the bar, or the header and the first rows sit under them
-        column.setPadding(dip(activity, 18), dip(activity, 14) + SlothShell.topChromePx(activity),
-                dip(activity, 18), dip(activity, 18));
+        column.setPadding(dip(activity, 18), dip(activity, 14) + SlothShell.modalTopPx(activity),
+                dip(activity, 18), dip(activity, 18) + SlothShell.modalBottomPx(activity));
 
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -97,6 +98,7 @@ final class SlothLibrary {
         final TextView save = label(activity, "Save page", 12f, SlothTheme.accent(), true);
         save.setTag("library-save");
         save.setPadding(dip(activity, 12), dip(activity, 8), dip(activity, 12), dip(activity, 8));
+        save.setMinHeight(dip(activity, 48));
         save.setBackground(pill(activity, SlothTheme.card(), SlothTheme.lineAt(0x2E)));
         save.setVisibility(View.GONE);
         save.setContentDescription("Save this page as a bookmark");
@@ -200,6 +202,78 @@ final class SlothLibrary {
             unavailable("the browser's own list",
                     vaultWhy != null ? vaultWhy : engineWhy);
             return false;
+        }
+    }
+
+    /**
+     * Title and URL pairs from the vault, for search and the home page.
+     * An empty list means the vault had nothing, or could not be read.
+     */
+    static java.util.ArrayList<String[]> entries(Activity activity, String kind) {
+        java.util.ArrayList<String[]> out = new java.util.ArrayList<>();
+        try {
+            Object vault = call(activity.getApplication(), "getVault");
+            if (vault == null) {
+                return out;
+            }
+            Object list;
+            if ("bookmarks".equals(kind)) {
+                list = call(vault, "getBookmarks");
+            } else if ("downloads".equals(kind)) {
+                list = call(vault, "getDownloads");
+            } else {
+                list = call(vault, "getHistory");
+            }
+            if (!(list instanceof Iterable)) {
+                return out;
+            }
+            for (Object row : (Iterable<?>) list) {
+                String url = first(row, "getUrl");
+                if (url == null || url.trim().length() == 0) {
+                    continue;
+                }
+                String title = first(row, "getTitle");
+                out.add(new String[]{title == null || title.trim().length() == 0 ? url : title, url});
+            }
+        } catch (Throwable t) {
+            SlothLog.swallow("SlothLibrary.entries", t);
+        }
+        return out;
+    }
+
+    /** Save the page on screen. Returns a short result the menu can show. */
+    static String saveCurrent(Activity activity) {
+        String url = SlothShell.currentUrl(activity);
+        if (url == null || url.trim().length() == 0) {
+            return "Nothing to save: no page is open yet.";
+        }
+        try {
+            Object vault = call(activity.getApplication(), "getVault");
+            Class<?> bookmark = Class.forName("com.sloth.browser.vault.Bookmark");
+            String title = SlothShell.currentTitle(activity);
+            if (title == null || title.trim().length() == 0) {
+                title = SlothTopBar.display(url);
+            }
+            Object entry = bookmark.getConstructor(String.class, String.class)
+                    .newInstance(url, title);
+            Object list = call(vault, "getBookmarks");
+            if (!(list instanceof java.util.List)) {
+                return "Could not save this page.";
+            }
+            @SuppressWarnings("unchecked")
+            java.util.List<Object> bookmarks = (java.util.List<Object>) list;
+            for (Object existing : bookmarks) {
+                String have = first(existing, "getUrl");
+                if (url.equals(have)) {
+                    return "Already saved.";
+                }
+            }
+            bookmarks.add(entry);
+            call(vault, "persist");
+            return "Saved as a bookmark.";
+        } catch (Throwable t) {
+            SlothLog.swallow("SlothLibrary.saveCurrent", t);
+            return "Could not save this page.";
         }
     }
 

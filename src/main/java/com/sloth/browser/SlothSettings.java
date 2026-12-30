@@ -27,7 +27,7 @@ final class SlothSettings {
     /** Fourteen switches, in groups a person can scan instead of one long stack. */
     private static final String[][][] GROUPS = {
             {  // heading, then its rows
-                    {"TRACKING"},
+                    {"PRIVACY AND SECURITY"},
                     {"blockTrackers", "Block trackers", "blocks known trackers"},
                     {"dnt", "Do Not Track", "asks sites not to follow you"},
                     {"gpc", "Global Privacy Control", "tells sites not to sell data"},
@@ -36,7 +36,7 @@ final class SlothSettings {
                     {"screenGuard", "Block screenshots", "screenshots come out blank"},
             },
             {
-                    {"CONTENT"},
+                    {"ADVANCED"},
                     {"javascript", "JavaScript", "off breaks most sites"},
                     {"acceptCookies", "Cookies", "keep site logins working"},
                     {"thirdPartyCookies", "Third-party cookies", "cookies from other sites"},
@@ -55,13 +55,14 @@ final class SlothSettings {
         FrameLayout page = new FrameLayout(activity);
         page.setTag("settings-page");
         page.setBackgroundColor(SlothTheme.bg());
+        page.setPadding(0, 0, 0, SlothShell.modalBottomPx(activity));
 
         final LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         // the page is drawn from the top of the window, under the status bar and under
         // the shell bar. Without this the title and Back sit where a finger cannot see them
-        column.setPadding(dp(activity, 18), dp(activity, 14) + SlothShell.topChromePx(activity),
-                dp(activity, 18), dp(activity, 18));
+        column.setPadding(dp(activity, 18), dp(activity, 14) + SlothShell.modalTopPx(activity),
+                dp(activity, 18), dp(activity, 18) + SlothShell.modalBottomPx(activity));
 
         LinearLayout head = new LinearLayout(activity);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -97,6 +98,17 @@ final class SlothSettings {
         sub.setTag("settings-intro");
         sub.setPadding(0, 0, 0, dp(activity, 10));
         column.addView(sub);
+
+        section(activity, column, "GENERAL");
+        row(activity, column, "Bar position", SlothShell.barPositionLabel(activity),
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        String was = SlothShell.barPositionLabel(activity);
+                        SlothShell.setBarAtTop(activity, !SlothShell.barAtTop(activity));
+                        relabel(v, was, SlothShell.barPositionLabel(activity));
+                    }
+                });
 
         for (String[][] group : GROUPS) {
             section(activity, column, group[0][0]);
@@ -160,6 +172,15 @@ final class SlothSettings {
                 "startEngine");
         action(activity, column, "Clear engine data", "site storage and caches", "clearGecko");
         action(activity, column, "Add to home screen", "put Sloth on your launcher", "addToHome");
+
+        row(activity, column, "About Sloth", "version, engine and Android",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        onClose.run();
+                        SlothShell.openAbout(activity);
+                    }
+                });
 
         section(activity, column, "IF SOMETHING IS WRONG");
         row(activity, column, "Diagnostics",

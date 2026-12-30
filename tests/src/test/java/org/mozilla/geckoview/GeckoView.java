@@ -1,6 +1,8 @@
 package org.mozilla.geckoview;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.view.View;
 
 /**
@@ -12,6 +14,8 @@ import android.view.View;
 public class GeckoView extends View {
 
     private Object session;
+    private int verticalClipping;
+    private int dynamicToolbarMaxHeight;
 
     public GeckoView(Context context) {
         super(context);
@@ -24,5 +28,27 @@ public class GeckoView extends View {
 
     public void setSession(Object session) {
         this.session = session;
+    }
+
+    public void setVerticalClipping(int clippingHeight) {
+        verticalClipping = clippingHeight;
+    }
+
+    public void setDynamicToolbarMaxHeight(int height) {
+        dynamicToolbarMaxHeight = height;
+        verticalClipping = 0;
+    }
+
+    public int verticalClippingForTest() {
+        return verticalClipping;
+    }
+
+    /** Gecko answers later with a bitmap of the page. The harness answers at once. */
+    public GeckoResult<Bitmap> capturePixels() {
+        int width = Math.max(1, getWidth());
+        int height = Math.max(1, getHeight());
+        Bitmap shot = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        draw(new Canvas(shot));
+        return GeckoResult.fromValue(shot);
     }
 }

@@ -38,6 +38,8 @@ final class SlothLoad {
 
     private static final String DELEGATE = "org.mozilla.geckoview.GeckoSession$ProgressDelegate";
     private static final String NAV = "org.mozilla.geckoview.GeckoSession$NavigationDelegate";
+    private static final String SCROLL = "org.mozilla.geckoview.GeckoSession$ScrollDelegate";
+    private static final Map<Object, Object> SCROLL_WRAPPERS = new WeakHashMap<>();
     private static final String MARK = "SlothLoad wrapper";
     private static final String NAV_MARK = "SlothLoad navigation wrapper";
 
@@ -79,8 +81,10 @@ final class SlothLoad {
         }
         boolean wrapped = attach(session);
         attachNavigation(session);
+        attachScroll(session);
         if (session != null && session != showing.get()) {
             showing = new WeakReference<>(session);
+            SlothShell.notePageSession();
             tell(session);
         }
         return wrapped;
@@ -227,6 +231,63 @@ final class SlothLoad {
                 locationsMissingSaid = true;
                 SlothLog.warn("page locations unavailable: " + t.getClass().getSimpleName());
             }
+            return false;
+        }
+    }
+
+    /** Follow page scroll so the toolbar can hide on the way down and return on the way up. */
+    static boolean attachScroll(final Object session) {
+        if (session == null) {
+            return false;
+        }
+        try {
+            Object current = SlothShell.call(session, "getScrollDelegate", new Class<?>[0], new Object[0]);
+            synchronized (SCROLL_WRAPPERS) {
+                if (current != null && current == SCROLL_WRAPPERS.get(session)) {
+                    return true;
+                }
+            }
+            Class<?> type = Class.forName(SCROLL, false, session.getClass().getClassLoader());
+            final Object forwardTo = current;
+            final WeakReference<Object> owner = new WeakReference<>(session);
+            Object proxy = java.lang.reflect.Proxy.newProxyInstance(type.getClassLoader(),
+                    new Class<?>[]{type}, new java.lang.reflect.InvocationHandler() {
+                        @Override
+                        public Object invoke(Object self, java.lang.reflect.Method method,
+                                             Object[] args) throws Throwable {
+                            if (method.getDeclaringClass() == Object.class) {
+                                if ("toString".equals(method.getName())) {
+                                    return "sloth-scroll";
+                                }
+                                if ("hashCode".equals(method.getName())) {
+                                    return System.identityHashCode(self);
+                                }
+                                if ("equals".equals(method.getName())) {
+                                    return args != null && self == args[0];
+                                }
+                            }
+                            if ("onScrollChanged".equals(method.getName()) && args != null
+                                    && args.length > 2 && args[2] instanceof Integer
+                                    && owner.get() != null) {
+                                SlothShell.notePageScroll(owner.get(), (Integer) args[2]);
+                            }
+                            if (forwardTo == null) {
+                                return null;
+                            }
+                            try {
+                                return method.invoke(forwardTo, args);
+                            } catch (java.lang.reflect.InvocationTargetException wrapped) {
+                                throw wrapped.getCause();
+                            }
+                        }
+                    });
+            SlothShell.call(session, "setScrollDelegate", new Class<?>[]{type}, new Object[]{proxy});
+            synchronized (SCROLL_WRAPPERS) {
+                SCROLL_WRAPPERS.put(session, proxy);
+            }
+            return true;
+        } catch (Throwable t) {
+            SlothLog.swallow("SlothLoad.attachScroll", t);
             return false;
         }
     }
