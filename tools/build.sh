@@ -10,7 +10,8 @@
 #
 # The dex split matters: classes4 is the app's navigation dex, with AddressFace.paint
 # routed into SlothShell.own (tools/hook_nav.py builds that from the base). classes5 is
-# the shell plus the older patch classes.
+# the shell plus the older patch classes. classes2 holds the app's settings; packaging it
+# changes only the DNS default for new installs (tools/dns_default.py).
 set -euo pipefail
 
 VERSION="${1:?usage: build.sh <versionCode>}"

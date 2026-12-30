@@ -24,11 +24,10 @@ import sys
 import zipfile
 from pathlib import Path
 
-# The release key is the owner's: 3d38d907...d0a947af, which signed every build up to 1251.
-# 1252 and 1253 were signed with another key (b29c6c7f...) by a pipeline that did not have
-# this one; 1254 was a test-key build. 1255 carries a rotation record from that test key
-# (docs/signing/), and every build after it is signed with this key alone.
-CERT_SHA256 = "3d38d9070b9042b879eb96bbafe949e2dabbf8f6fc798bcc8d60149cd0a947af"
+# The release key is the owner's b29c certificate, which signed 1252, 1253 and 1256.
+# On 30 Dec 2026 it was chosen for all future releases. 3d38 signed builds up to 1251
+# and is no longer accepted.
+CERT_SHA256 = "b29c6c7f60d31209baf24014963a3630a0c087d0e8d81555a98206b3b2becab6"
 # the shell is 14 classes; a scan that finds far fewer is looking in the wrong place
 MIN_SOURCE_CLASSES = 14
 
@@ -125,6 +124,16 @@ def main():
     print(f"source classes in dex: {len(sources) - len(missing)}/{len(sources)}")
     for name in missing:
         problems += fail(f"{name} is not in the dex")
+
+    # DNS default (A23): new installs must use the phone's own DNS setting
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+    import dns_default
+    try:
+        with zipfile.ZipFile(apk) as z:
+            dns_default.verify(z.read("classes2.dex"))
+        print("default DNS: ok device")
+    except (SystemExit, KeyError) as e:
+        problems += fail(f"default DNS: {e}")
 
     # signing: the certificate and both install-carrying schemes
     verifier = sdk_tool("apksigner")
