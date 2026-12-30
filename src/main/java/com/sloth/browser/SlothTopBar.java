@@ -41,6 +41,8 @@ final class SlothTopBar {
         void showMenu();
 
         void switchTab(int direction);
+
+        void openSearch();
     }
 
     static final int SWIPE_DP = 56;
@@ -422,6 +424,12 @@ final class SlothTopBar {
             }
 
             public void afterTextChanged(android.text.Editable s) {
+            }
+        });
+        field.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                host.openSearch();
             }
         });
         field.setOnLongClickListener(new View.OnLongClickListener() {

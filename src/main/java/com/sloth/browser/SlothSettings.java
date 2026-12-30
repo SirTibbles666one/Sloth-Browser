@@ -27,7 +27,7 @@ final class SlothSettings {
     /** Fourteen switches, in groups a person can scan instead of one long stack. */
     private static final String[][][] GROUPS = {
             {  // heading, then its rows
-                    {"TRACKING"},
+                    {"PRIVACY AND SECURITY"},
                     {"blockTrackers", "Block trackers", "blocks known trackers"},
                     {"dnt", "Do Not Track", "asks sites not to follow you"},
                     {"gpc", "Global Privacy Control", "tells sites not to sell data"},
@@ -36,7 +36,7 @@ final class SlothSettings {
                     {"screenGuard", "Block screenshots", "screenshots come out blank"},
             },
             {
-                    {"CONTENT"},
+                    {"ADVANCED"},
                     {"javascript", "JavaScript", "off breaks most sites"},
                     {"acceptCookies", "Cookies", "keep site logins working"},
                     {"thirdPartyCookies", "Third-party cookies", "cookies from other sites"},
@@ -99,7 +99,7 @@ final class SlothSettings {
         sub.setPadding(0, 0, 0, dp(activity, 10));
         column.addView(sub);
 
-        section(activity, column, "BROWSING");
+        section(activity, column, "GENERAL");
         row(activity, column, "Bar position", SlothShell.barPositionLabel(activity),
                 new View.OnClickListener() {
                     @Override
@@ -172,6 +172,15 @@ final class SlothSettings {
                 "startEngine");
         action(activity, column, "Clear engine data", "site storage and caches", "clearGecko");
         action(activity, column, "Add to home screen", "put Sloth on your launcher", "addToHome");
+
+        row(activity, column, "About Sloth", "version, engine and Android",
+                new View.OnClickListener() {
+                    @Override
+                    public void onClick(View v) {
+                        onClose.run();
+                        SlothShell.openAbout(activity);
+                    }
+                });
 
         section(activity, column, "IF SOMETHING IS WRONG");
         row(activity, column, "Diagnostics",

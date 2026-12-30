@@ -38,8 +38,11 @@ In Bottom mode two bars share the work. The slim **identity bar** (`SlothIdentit
 the status inset and tells the truth about the page: host or title, a padlock only after the
 engine has reported a scheme, reload or Stop, and a loading line. It is not a handle.
 
-The **bottom pill** (`SlothTopBar`) is the thumb bar: Back, the address to edit, the tab count,
-and Menu. A swipe up on the pill, or a tap on the count or Menu, opens the slide-up sheet.
+The **toolbar** (`SlothTopBar`) follows Firefox for Android 162's layout, in Sloth's own colours:
+site security, the address, the tab count, and Menu. It sits at the bottom by default, or at the
+top from Settings. Tapping the address opens full-screen search. The tab count opens the tabs
+tray. Menu opens Back, Forward, Share, Reload, bookmarks, find, library, Settings and About Sloth.
+A swipe up on the toolbar still opens the tools sheet.
 
 In Top mode that same interactive pill moves under the status inset and also carries the
 padlock, reload or Stop, and the loading line. There is no bottom pill, so the page runs down

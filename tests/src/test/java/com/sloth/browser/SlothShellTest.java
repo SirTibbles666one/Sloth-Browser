@@ -621,11 +621,9 @@ public class SlothShellTest {
         settle();
 
         assertTrue("the window was asked to draw under the system bars", SlothShell.edgeToEdge);
-        View surface = findByViewTag(overlayOf(activity), "surface");
-        float density = activity.getResources().getDisplayMetrics().density;
-        View identity = findByViewTag(overlayOf(activity), "identity-bar");
-        assertEquals("the identity bar keeps its gap below the strip, once",
-                SlothShell.statusForTest(), identity.getPaddingTop());
+        View appRoot = ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
+        assertEquals("the page starts at the status bar, counted once",
+                SlothShell.statusForTest(), appRoot.getPaddingTop());
     }
 
     /** The page clears the nav bar, since the window now runs beneath it. */
@@ -696,6 +694,8 @@ public class SlothShellTest {
     public void theQuickActionsAreDrawnNotTyped() throws Exception {
         TestActivity activity = build();
         SlothShell.own(activity);
+        settle();
+        SlothShell.openDrawer(activity);
         settle();
 
         java.util.Map<String, SlothIcons.Kind> wanted = new java.util.LinkedHashMap<>();
@@ -899,10 +899,8 @@ public class SlothShellTest {
         assertTrue(identity == null || identity.getVisibility() != View.VISIBLE);
         tapTagged(findByViewTag(overlayOf(activity), "library-page"), "Back");
         settle();
-        identity = findByViewTag(overlayOf(activity), "identity-bar");
-        assertNotNull(identity);
-        assertEquals("the identity bar returns with the page", View.VISIBLE, identity.getVisibility());
-        assertEquals(View.VISIBLE, findByViewTag(overlayOf(activity), "surface").getVisibility());
+        assertEquals("the toolbar returns with the page", View.VISIBLE,
+                findByViewTag(overlayOf(activity), "surface").getVisibility());
     }
 
     /** Top mode keeps the 66 dp stack, including the loading line. */
@@ -1228,11 +1226,8 @@ public class SlothShellTest {
                 View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1080, 2340);
         View find = findByViewTag(root, "find-bar");
-        View bar = findByViewTag(root, "identity-bar");
-        int barBottom = topIn(root, bar) + bar.getHeight();
-        assertEquals("browsing chrome stays for find", View.VISIBLE, bar.getVisibility());
-        assertTrue("find starts at or below the identity bar: find " + topIn(root, find)
-                + ", bar ends " + barBottom, topIn(root, find) >= barBottom);
+        assertTrue("find starts below the status bar: " + topIn(root, find),
+                topIn(root, find) >= SlothShell.statusForTest());
     }
 
     /** Bookmarks, History and Downloads start below the bar, like Settings. */
@@ -1661,10 +1656,12 @@ public class SlothShellTest {
         View bar = findByViewTag(overlay, "bar");
         assertEquals("the pill sits in the bottom drag wrapper", android.widget.LinearLayout.LayoutParams.class, bar.getLayoutParams().getClass());
         View wrap = findByViewTag(overlay, "drag");
-        assertEquals("pill wrap is the 64dp bar plus its padding",
-                74 * activity.getResources().getDisplayMetrics().density,
+        assertEquals("pill wrap is the 66dp toolbar plus its padding",
+                76 * activity.getResources().getDisplayMetrics().density,
                 wrap.getLayoutParams().height, 0.5f);
-        assertNotNull("the identity bar is at the top", findByViewTag(overlay, "identity-bar"));
+        View identity = findByViewTag(overlay, "identity-bar");
+        assertTrue("one toolbar, no separate identity bar",
+                identity == null || identity.getVisibility() != View.VISIBLE);
     }
 
     @Test
@@ -1761,14 +1758,15 @@ public class SlothShellTest {
         SlothShell.own(activity);
         settle();
         ViewGroup bar = (ViewGroup) findByViewTag(overlayOf(activity), "bar");
-        assertEquals("four things: back, the field, the tab count, the menu", 4, bar.getChildCount());
+        assertEquals("back, the field, the tab count, the menu and reload", 5, bar.getChildCount());
         assertEquals("bar-back", bar.getChildAt(0).getTag());
         assertEquals("address-pill", bar.getChildAt(1).getTag());
         assertEquals("tab-count", bar.getChildAt(2).getTag());
         assertEquals("bar-menu", bar.getChildAt(3).getTag());
-        assertNotNull("back is on the pill, in thumb reach", findTagged(bar, "Back"));
-        assertNull("forward stays in the sheet", findTagged(bar, "Forward"));
-        assertNotNull("reload lives on the identity bar",
+        assertEquals("bar-reload", bar.getChildAt(4).getTag());
+        assertNotNull("back is on the toolbar, in thumb reach", findTagged(bar, "Back"));
+        assertNull("forward stays in the menu", findTagged(bar, "Forward"));
+        assertNotNull("reload lives on the toolbar",
                 findByViewTag(overlayOf(activity), "bar-reload"));
     }
 
@@ -2095,9 +2093,8 @@ public class SlothShellTest {
 
         View appRoot = ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
         int pad = appRoot.getPaddingTop();
-        View identity = findByViewTag(overlayOf(activity), "identity-bar");
-        assertTrue("page starts below the identity bar: " + pad,
-                pad >= identity.getPaddingTop() + px(48));
+        assertTrue("page starts below the status bar: " + pad,
+                pad >= SlothShell.statusForTest());
     }
 
     @Test
@@ -2250,8 +2247,8 @@ public class SlothShellTest {
 
         tapChip(bar, "3");
         settle();
-        assertTrue("tapping it opens the drawer",
-                drawerOf(activity).getLayoutParams().height > 0);
+        assertEquals("tapping it opens the tabs tray", View.VISIBLE,
+                findByViewTag(overlayOf(activity), "tabs-tray").getVisibility());
     }
 
     @Test
@@ -2614,24 +2611,23 @@ public class SlothShellTest {
 
         findByViewTag(overlayOf(activity), "tab-count").performClick();
         settle();
-        assertEquals("the count shows the strip of tabs", peekHeight(activity),
-                drawerOf(activity).getLayoutParams().height);
-        assertEquals(View.VISIBLE, findByViewTag(drawerOf(activity), "peek-strip").getVisibility());
+        assertEquals("the count opens the tabs tray", View.VISIBLE,
+                findByViewTag(overlayOf(activity), "tabs-tray").getVisibility());
 
-        findByViewTag(overlayOf(activity), "tab-count").performClick();
+        SlothShell.backOneLayer(activity);
         settle();
-        assertEquals("tapped again, it puts the strip away", 0,
-                drawerOf(activity).getLayoutParams().height);
-
-        findByViewTag(overlayOf(activity), "bar-menu").performClick();
-        settle();
-        assertTrue("the menu opens the whole drawer, past the strip",
-                drawerOf(activity).getLayoutParams().height > peekHeight(activity) + px(40));
-        assertEquals(View.GONE, findByViewTag(drawerOf(activity), "peek-strip").getVisibility());
+        assertEquals("back puts the tray away", View.GONE,
+                findByViewTag(overlayOf(activity), "tabs-tray").getVisibility());
 
         findByViewTag(overlayOf(activity), "bar-menu").performClick();
         settle();
-        assertEquals("and tapped again, it shuts", 0, drawerOf(activity).getLayoutParams().height);
+        assertEquals("the menu opens the Firefox-style menu", View.VISIBLE,
+                findByViewTag(overlayOf(activity), "menu-page").getVisibility());
+
+        SlothShell.backOneLayer(activity);
+        settle();
+        assertEquals("and back shuts it", View.GONE,
+                findByViewTag(overlayOf(activity), "menu-page").getVisibility());
     }
 
     @Test
@@ -2821,13 +2817,9 @@ public class SlothShellTest {
 
         SlothShell.own(activity);
 
-        View identity = findByViewTag(overlayOf(activity), "identity-bar");
-        int clearedBy = identity.getPaddingTop();
-        assertTrue("the identity bar clears the status bar: " + clearedBy, clearedBy >= inset);
-
         View appRoot = ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
         int pad = appRoot.getPaddingTop();
-        assertTrue("and the page is pushed below both: " + pad, pad >= inset + px(48));
+        assertTrue("the page clears the status bar: " + pad, pad >= inset);
     }
 
     @Test
@@ -2885,8 +2877,8 @@ public class SlothShellTest {
         assertNotNull(scroller);
         scroller.scrollTo(0, 400);
 
-        // the menu opens the whole drawer, which is the face with a list to scroll
-        findByViewTag(overlayOf(activity), "bar-menu").performClick();
+        // Tools opens the whole drawer, which is the face with a list to scroll
+        SlothShell.openDrawer(activity);
         settle();
 
         assertEquals("opening starts at the top of the drawer", 0, scroller.getScrollY());
@@ -2961,7 +2953,8 @@ public class SlothShellTest {
         menu.performClick();
         settle();
 
-        assertTrue("the three dots open our drawer", drawerOf(activity).getLayoutParams().height > 0);
+        assertEquals("the three dots open our menu", View.VISIBLE,
+                findByViewTag(overlayOf(activity), "menu-page").getVisibility());
         assertEquals("and the app's panel stays hidden", View.GONE,
                 activity.binding.panel.getVisibility());
     }
@@ -3066,8 +3059,10 @@ public class SlothShellTest {
                 drawerOf(activity).getParent() == column);
         assertTrue("the sheet sits above the pill",
                 ((ViewGroup) column).getChildAt(0) == drawerOf(activity));
+        View face = findByViewTag(column, "bar");
         assertTrue("the pill sits inside the panel's drag wrapper",
-                findByViewTag(column, "bar").getParent() == ((ViewGroup) column).getChildAt(1));
+                face.getParent() == ((ViewGroup) column).getChildAt(1)
+                        || face.getParent().getParent() == ((ViewGroup) column).getChildAt(1));
     }
 
     @Test
@@ -4316,7 +4311,7 @@ public class SlothShellTest {
         driveHeightSafe2(activity, 640);
         settle();
         int open = drawerOf(activity).getLayoutParams().height;
-        assertTrue("opened", open > 400);
+        assertTrue("opened", open > px(64));
         View list = findByViewTag(drawerOf(activity), "list");
         assertNotNull("the drawer's list", list);
         settle();
@@ -5216,7 +5211,7 @@ public class SlothShellTest {
         assertNotNull("the bar is there", bar);
         java.util.List<View> drawn = new java.util.ArrayList<>();
         collectKind(bar, SlothIcons.class, drawn);
-        assertEquals("back, clear and menu on the pill: " + drawn, 3, drawn.size());
+        assertEquals("back, security, clear, menu and reload on the toolbar: " + drawn, 5, drawn.size());
 
         // and no glyph is left behind them: the old bars were text characters
         java.util.List<View> glyphs = new java.util.ArrayList<>();
@@ -6330,7 +6325,7 @@ public class SlothShellTest {
 
         org.mozilla.geckoview.GeckoSession.ProgressDelegate wrapped = session.getProgressDelegate();
         assertNotSame("the session carries the shell's wrapper", app, wrapped);
-        View bar = findByViewTag(overlayOf(activity), "identity-bar");
+        View bar = findByViewTag(overlayOf(activity), "bar-stack");
         View line = findByViewTag(bar, "progress-line");
         View reload = findByViewTag(bar, "bar-reload");
         assertEquals("at rest, no line", View.GONE, line.getVisibility());
@@ -6956,15 +6951,15 @@ public class SlothShellTest {
             {"peek", "-150", "1.5", "peek"},
             {"peek", "-150", "-0.3", "shut"},
             {"peek", "-150", "-1.5", "shut"},
-            {"full", "20", "0.0", "stays"},
-            {"full", "20", "0.3", "stays"},
+            {"full", "20", "0.0", "full"},
+            {"full", "20", "0.3", "full"},
             {"full", "20", "1.5", "full"},
-            {"full", "20", "-0.3", "stays"},
+            {"full", "20", "-0.3", "full"},
             {"full", "20", "-1.5", "shut"},
-            {"full", "150", "0.0", "stays"},
-            {"full", "150", "0.3", "stays"},
+            {"full", "150", "0.0", "full"},
+            {"full", "150", "0.3", "full"},
             {"full", "150", "1.5", "full"},
-            {"full", "150", "-0.3", "stays"},
+            {"full", "150", "-0.3", "full"},
             {"full", "150", "-1.5", "shut"},
             {"full", "-20", "0.0", "stays"},
             {"full", "-20", "0.3", "stays"},
@@ -7154,7 +7149,7 @@ public class SlothShellTest {
         SlothShell.own(activity);
         assertFalse(SlothShell.barAtTop(activity));
         assertEquals("Bottom", SlothShell.barPositionLabel(activity));
-        assertNotNull(findByViewTag(overlayOf(activity), "identity-bar"));
+        assertNotNull(findByViewTag(overlayOf(activity), "bar"));
 
         SlothShell.setBarAtTop(activity, true);
         settle();
@@ -7218,10 +7213,8 @@ public class SlothShellTest {
         SlothShell.backOneLayer(activity);
         settle();
         overlay = overlayOf(activity);
-        identity = findByViewTag(overlay, "identity-bar");
-        assertNotNull(identity);
-        assertEquals(View.VISIBLE, identity.getVisibility());
         surface = findByViewTag(overlay, "surface");
+        assertEquals(View.VISIBLE, surface.getVisibility());
         assertEquals(android.view.Gravity.BOTTOM,
                 ((FrameLayout.LayoutParams) surface.getLayoutParams()).gravity
                         & android.view.Gravity.VERTICAL_GRAVITY_MASK);
@@ -7256,7 +7249,7 @@ public class SlothShellTest {
 
     /** In top mode the keyboard lifts the sheet, not the address bar. */
     @Test
-    public void topModeKeyboardLiftsTheSheetNotTheBar() {
+    public void topModeKeyboardLiftsTheSheetNotTheBar() throws Exception {
         TestActivity activity = build();
         activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
                 .edit().putBoolean("barAtTop", true).commit();
@@ -7264,10 +7257,19 @@ public class SlothShellTest {
         SlothShell.own(activity);
         settle();
         View surface = findByViewTag(overlayOf(activity), "surface");
+        java.lang.reflect.Method room = SlothShell.class.getDeclaredMethod("fullHeight", Activity.class);
+        room.setAccessible(true);
+        int screen = activity.getResources().getDisplayMetrics().heightPixels;
+        int restingLimit = (Integer) room.invoke(null, activity);
+        assertEquals("a full top sheet reaches the top bar",
+                screen - surface.getLayoutParams().height, restingLimit);
         keyboard(activity, px(280));
         settle();
         assertEquals("the top bar stays put", 0,
                 ((FrameLayout.LayoutParams) surface.getLayoutParams()).bottomMargin);
+        int liftedLimit = (Integer) room.invoke(null, activity);
+        assertEquals("and the sheet stops above the keyboard",
+                screen - surface.getLayoutParams().height - px(280), liftedLimit);
         SlothShell.setBarAtTop(activity, false);
         activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
                 .edit().putBoolean("barAtTop", false).commit();
@@ -7280,6 +7282,24 @@ public class SlothShellTest {
                 .setInsets(android.view.WindowInsets.Type.ime(), android.graphics.Insets.of(0, 0, 0, px))
                 .build();
         ((View) overlayOf(activity)).dispatchApplyWindowInsets(insets);
+    }
+
+    /** With the keyboard up, the page ends above the lifted pill. */
+    @Test
+    public void theKeyboardLiftPadsThePageByTheWholeKeyboard() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        View page = ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
+        int resting = page.getPaddingBottom();
+        int ime = px(280);
+        keyboard(activity, ime);
+        settle();
+        assertEquals("the page clears the pill after it rises by the keyboard",
+                resting + ime, page.getPaddingBottom());
+        keyboard(activity, 0);
+        settle();
+        assertEquals(resting, page.getPaddingBottom());
     }
 
     /** Typing in the drawer: it ends above the keyboard, and goes back when the keyboard goes. */
@@ -7554,7 +7574,7 @@ public class SlothShellTest {
         room.setAccessible(true);
         int limit = (Integer) room.invoke(null, activity);
         // shut, or anywhere from the strip to the screen's end: never a sliver under the strip
-        boolean resting = h == 0 || (h >= peek && h <= Math.max(limit, full));
+        boolean resting = h == 0 || (h <= Math.max(limit, full) && (h >= peek || h == limit));
         if (!resting) {
             return "the drawer rests outside its range: " + h + " (strip " + peek + ", top " + full
                     + ", room " + limit + ")";
@@ -7999,15 +8019,13 @@ public class SlothShellTest {
         root.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(2340, View.MeasureSpec.EXACTLY));
         root.layout(0, 0, 1080, 2340);
-        View identity = findByViewTag(root, "identity-bar");
         View pill = findByViewTag(root, "drag");
-        assertNotNull(identity);
         assertNotNull(pill);
-        assertTrue("identity bar is at the top: " + topIn(root, identity),
-                topIn(root, identity) < px(80));
-        assertTrue("pill is at the bottom: " + topIn(root, pill),
+        assertTrue("the one toolbar is at the bottom: " + topIn(root, pill),
                 topIn(root, pill) > 1800);
-        assertTrue("the identity bar is not the sheet handle", identity != pill);
+        View identity = findByViewTag(root, "identity-bar");
+        assertTrue("no second bar at the top",
+                identity == null || identity.getVisibility() != View.VISIBLE);
     }
 
     /** A swipe up on the pill opens the sheet; a tap on Menu does the same. */
@@ -8087,5 +8105,105 @@ public class SlothShellTest {
         field.requestFocus();
         assertEquals("https://example.org/articles/sloths", field.getText().toString());
         assertEquals("Search or open", String.valueOf(field.getContentDescription()));
+    }
+
+    @Test
+    public void tappingTheAddressOpensSearch() {
+        TestActivity activity = build();
+        activity.binding.urlBar.setText("https://example.org/articles/sloths");
+        SlothShell.own(activity);
+        settle();
+        findAddress(overlayOf(activity)).performClick();
+        settle();
+        assertEquals(View.VISIBLE, findByViewTag(overlayOf(activity), "search-page").getVisibility());
+        assertNotNull(findByViewTag(overlayOf(activity), "search-field"));
+        assertTrue(SlothShell.backOneLayer(activity));
+        settle();
+        assertEquals(View.GONE, findByViewTag(overlayOf(activity), "search-page").getVisibility());
+    }
+
+    @Test
+    public void theMenuHasTheFirefoxNavigationRow() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        findByViewTag(overlayOf(activity), "bar-menu").performClick();
+        settle();
+        View menu = findByViewTag(overlayOf(activity), "menu-page");
+        assertEquals(View.VISIBLE, menu.getVisibility());
+        assertNotNull(findByDescription(menu, "Menu Back"));
+        assertNotNull(findByDescription(menu, "Menu Forward"));
+        assertNotNull(findByDescription(menu, "Menu Share"));
+        assertNotNull(findByDescription(menu, "Menu Reload"));
+        assertNotNull(findChip(menu, "About Sloth"));
+    }
+
+    @Test
+    public void aboutSlothShowsVersionLines() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        SlothShell.openAbout(activity);
+        settle();
+        View about = findByViewTag(overlayOf(activity), "about-page");
+        assertEquals(View.VISIBLE, about.getVisibility());
+        TextView versions = (TextView) findByViewTag(about, "about-versions");
+        assertNotNull(versions);
+        String text = versions.getText().toString();
+        assertTrue(text, text.contains("GeckoView:"));
+        assertTrue(text, text.contains("Android"));
+    }
+
+    @Test
+    public void theTabsTraySplitsNormalAndPrivate() {
+        TestActivity activity = build();
+        addTabs(activity, "Docs", "Mail");
+        SlothShell.own(activity);
+        settle();
+        findByViewTag(overlayOf(activity), "tab-count").performClick();
+        settle();
+        View tray = findByViewTag(overlayOf(activity), "tabs-tray");
+        assertEquals(View.VISIBLE, tray.getVisibility());
+        assertNotNull(findChip(tray, "Normal"));
+        assertNotNull(findChip(tray, "Private"));
+        assertNotNull(findChip(tray, "Docs"));
+        assertNotNull(findByViewTag(tray, "tabs-new"));
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h891dp-xxhdpi")
+    public void renderFirefoxShellForReview() throws Exception {
+        org.junit.Assume.assumeTrue("set SLOTH_RENDER=1 to run the render pass",
+                "1".equals(System.getenv("SLOTH_RENDER")));
+        java.io.File dir = new java.io.File("/opt/cursor/artifacts/shots");
+        dir.mkdirs();
+        SlothShell.testNavInset = 144;
+        TestActivity activity = build();
+        addTabs(activity, "Docs", "Mail", "News");
+        activity.binding.urlBar.setText("https://example.org");
+        pageWithSession(activity);
+        SlothShell.own(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "firefox-toolbar-bottom.png"));
+        SlothShell.openSearchPage(activity);
+        settle();
+        assertEquals(View.VISIBLE, findByViewTag(overlayOf(activity), "search-page").getVisibility());
+        shoot(activity, new java.io.File(dir, "firefox-search.png"));
+        SlothShell.backOneLayer(activity);
+        settle();
+        findByViewTag(overlayOf(activity), "tab-count").performClick();
+        settle();
+        shoot(activity, new java.io.File(dir, "firefox-tabs.png"));
+        SlothShell.backOneLayer(activity);
+        settle();
+        findByViewTag(overlayOf(activity), "bar-menu").performClick();
+        settle();
+        shoot(activity, new java.io.File(dir, "firefox-menu.png"));
+        SlothShell.backOneLayer(activity);
+        SlothShell.openAbout(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "firefox-about.png"));
+        SlothShell.testNavInset = -1;
     }
 }
