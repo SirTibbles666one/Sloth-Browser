@@ -1,18 +1,23 @@
 package com.sloth.browser;
 
 import android.app.Activity;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * The tabs tray: a full-screen grid, the way Firefox for Android 162 shows open tabs.
- * Normal and Private are separate sections. A sideways swipe closes a tab.
+ * The tabs tray: a thumbnail grid with a Normal / Private switch, like Firefox for Android.
+ * A sideways swipe, or the close mark on the card, closes that tab.
  */
 final class SlothTabsTray {
 
@@ -28,7 +33,13 @@ final class SlothTabsTray {
         void closeAll();
 
         void dismiss();
+
+        Bitmap thumbnail(View chip);
+
+        boolean privateTab(View chip);
     }
+
+    private static boolean showingPrivate;
 
     private SlothTabsTray() {
     }
@@ -41,7 +52,7 @@ final class SlothTabsTray {
 
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
-        column.setPadding(dp(activity, 16), dp(activity, 12) + SlothShell.modalTopPx(activity),
+        column.setPadding(dp(activity, 16), dp(activity, 8) + SlothShell.modalTopPx(activity),
                 dp(activity, 16), dp(activity, 12) + SlothShell.modalBottomPx(activity));
 
         LinearLayout head = new LinearLayout(activity);
@@ -54,6 +65,7 @@ final class SlothTabsTray {
         closeAll.setContentDescription("Close all tabs");
         closeAll.setGravity(Gravity.CENTER);
         closeAll.setMinHeight(dp(activity, 48));
+        closeAll.setPadding(dp(activity, 8), 0, dp(activity, 8), 0);
         closeAll.setTextColor(SlothTheme.readableAccent());
         closeAll.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -62,19 +74,29 @@ final class SlothTabsTray {
             }
         });
         head.addView(closeAll);
-        TextView done = text(activity, "Done", 14f, true);
-        done.setContentDescription("Close the tabs tray");
-        done.setGravity(Gravity.CENTER);
-        done.setMinWidth(dp(activity, 64));
-        done.setMinHeight(dp(activity, 48));
+        View done = iconButton(activity, SlothIcons.Kind.CLOSE, "Close the tabs tray");
         done.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 host.dismiss();
             }
         });
-        head.addView(done);
+        head.addView(done, new LinearLayout.LayoutParams(dp(activity, 48), dp(activity, 48)));
         column.addView(head);
+
+        LinearLayout tabs = new LinearLayout(activity);
+        tabs.setTag("tabs-switch");
+        tabs.setPadding(dp(activity, 4), dp(activity, 4), dp(activity, 4), dp(activity, 4));
+        tabs.setBackground(round(activity, SlothTheme.surface(), 22));
+        tabs.addView(segment(activity, "Normal", "tabs-normal", false, host),
+                new LinearLayout.LayoutParams(0, dp(activity, 48), 1f));
+        tabs.addView(segment(activity, "Private", "tabs-private", true, host),
+                new LinearLayout.LayoutParams(0, dp(activity, 48), 1f));
+        LinearLayout.LayoutParams switchLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        switchLp.topMargin = dp(activity, 4);
+        switchLp.bottomMargin = dp(activity, 8);
+        column.addView(tabs, switchLp);
 
         LinearLayout body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -90,7 +112,7 @@ final class SlothTabsTray {
         add.setGravity(Gravity.CENTER);
         add.setMinHeight(dp(activity, 52));
         add.setTextColor(SlothTheme.accentInk());
-        add.setBackground(fill(activity, SlothTheme.accentFill()));
+        add.setBackground(round(activity, SlothTheme.accentFill(), 26));
         add.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -107,95 +129,156 @@ final class SlothTabsTray {
         return page;
     }
 
+    static void showPage(boolean priv) {
+        showingPrivate = priv;
+    }
+
     static void fill(Activity activity, View page, Host host) {
         LinearLayout body = page.findViewWithTag("tabs-body");
         if (body == null) {
             return;
         }
+        paintSwitch(page);
         body.removeAllViews();
         ViewGroup strip = host.strip();
-        java.util.ArrayList<View> normal = new java.util.ArrayList<>();
-        java.util.ArrayList<View> privateTabs = new java.util.ArrayList<>();
+        java.util.ArrayList<View> shown = new java.util.ArrayList<>();
+        int normal = 0;
+        int priv = 0;
         if (strip != null) {
             for (int i = 0; i < strip.getChildCount(); i++) {
                 View chip = strip.getChildAt(i);
-                if (isPrivate(chip)) {
-                    privateTabs.add(chip);
+                if (host.privateTab(chip)) {
+                    priv++;
+                    if (showingPrivate) {
+                        shown.add(chip);
+                    }
                 } else {
-                    normal.add(chip);
+                    normal++;
+                    if (!showingPrivate) {
+                        shown.add(chip);
+                    }
                 }
             }
         }
-        section(activity, body, host, "Normal", normal);
-        section(activity, body, host, "Private", privateTabs);
+        TextView normalTab = page.findViewWithTag("tabs-normal");
+        TextView privateTab = page.findViewWithTag("tabs-private");
+        if (normalTab != null) {
+            normalTab.setContentDescription(normal == 1 ? "1 normal tab" : normal + " normal tabs");
+        }
+        if (privateTab != null) {
+            privateTab.setContentDescription(priv == 1 ? "1 private tab" : priv + " private tabs");
+        }
+        if (shown.isEmpty()) {
+            TextView empty = text(activity, showingPrivate ? "No private tabs" : "No tabs", 15f, false);
+            empty.setTextColor(SlothTheme.dim());
+            empty.setMinHeight(dp(activity, 48));
+            empty.setPadding(dp(activity, 4), dp(activity, 16), 0, 0);
+            body.addView(empty);
+        } else {
+            LinearLayout row = null;
+            for (int i = 0; i < shown.size(); i++) {
+                if (i % 2 == 0) {
+                    row = new LinearLayout(activity);
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    body.addView(row);
+                }
+                row.addView(card(activity, host, shown.get(i)), cardLp(activity));
+                if (shown.size() % 2 == 1 && i == shown.size() - 1) {
+                    row.addView(new View(activity), cardLp(activity));
+                }
+            }
+        }
         TextView title = page.findViewWithTag("tabs-title");
-        int count = normal.size() + privateTabs.size();
+        int count = normal + priv;
         if (title != null) {
             title.setText(count == 1 ? "1 tab" : count + " tabs");
         }
     }
 
-    private static void section(Activity activity, LinearLayout body, final Host host,
-                                String name, java.util.List<View> chips) {
-        TextView head = text(activity, name, 13f, true);
-        head.setTextColor(SlothTheme.muted());
-        head.setPadding(0, dp(activity, 12), 0, dp(activity, 8));
-        body.addView(head);
-        if (chips.isEmpty()) {
-            TextView empty = text(activity, "No " + name.toLowerCase(java.util.Locale.UK) + " tabs",
-                    14f, false);
-            empty.setTextColor(SlothTheme.muted());
-            empty.setMinHeight(dp(activity, 48));
-            body.addView(empty);
+    private static View segment(final Activity activity, String label, String tag,
+                                final boolean priv, final Host host) {
+        TextView tab = text(activity, label, 14f, true);
+        tab.setTag(tag);
+        tab.setGravity(Gravity.CENTER);
+        tab.setContentDescription(label + " tabs");
+        tab.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showingPrivate = priv;
+                View page = v.getRootView().findViewWithTag("tabs-tray");
+                if (page != null) {
+                    fill(activity, page, host);
+                }
+            }
+        });
+        return tab;
+    }
+
+    private static void paintSwitch(View page) {
+        TextView normal = page.findViewWithTag("tabs-normal");
+        TextView priv = page.findViewWithTag("tabs-private");
+        paintOne(normal, !showingPrivate);
+        paintOne(priv, showingPrivate);
+    }
+
+    private static void paintOne(TextView tab, boolean on) {
+        if (tab == null) {
             return;
         }
-        LinearLayout row = null;
-        for (int i = 0; i < chips.size(); i++) {
-            if (i % 2 == 0) {
-                row = new LinearLayout(activity);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                body.addView(row);
-            }
-            LinearLayout.LayoutParams lp = cardLp(activity);
-            if (chips.size() % 2 == 1 && i == chips.size() - 1) {
-                lp.width = 0;
-                lp.weight = 1f;
-            }
-            row.addView(card(activity, host, chips.get(i)), lp);
-            if (chips.size() % 2 == 1 && i == chips.size() - 1) {
-                View spacer = new View(activity);
-                row.addView(spacer, cardLp(activity));
-            }
-        }
+        tab.setTextColor(on ? SlothTheme.accentInk() : SlothTheme.ink());
+        tab.setBackground(on ? round(tab.getContext() instanceof Activity
+                ? (Activity) tab.getContext() : null, SlothTheme.accentFill(), 18) : null);
+        tab.setSelected(on);
     }
 
     private static View card(final Activity activity, final Host host, final View chip) {
-        LinearLayout card = new LinearLayout(activity);
+        final LinearLayout card = new LinearLayout(activity);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setTag("tab-card");
-        card.setBackground(fill(activity, chip.isSelected() ? SlothTheme.card() : SlothTheme.surface()));
-        card.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12), dp(activity, 12));
-        card.setMinimumHeight(dp(activity, 112));
+        card.setBackground(round(activity, chip.isSelected() ? SlothTheme.card() : SlothTheme.surface(), 18));
+        card.setPadding(dp(activity, 8), dp(activity, 8), dp(activity, 8), dp(activity, 4));
         String title = titleOf(chip);
-        TextView name = text(activity, title, 15f, true);
-        name.setMaxLines(2);
-        card.addView(name);
-        TextView mark = text(activity, chip.isSelected() ? "Current tab" : "Open tab", 12f, false);
-        mark.setTextColor(chip.isSelected() ? SlothTheme.readableAccent() : SlothTheme.muted());
-        card.addView(mark);
-        TextView close = text(activity, "Close", 13f, true);
-        close.setContentDescription("Close " + title);
-        close.setMinHeight(dp(activity, 48));
-        close.setGravity(Gravity.CENTER_VERTICAL);
-        close.setTextColor(SlothTheme.readableAccent());
+
+        FrameLayout preview = new FrameLayout(activity);
+        preview.setBackground(round(activity, SlothTheme.bg(), 12));
+        Bitmap shot = host.thumbnail(chip);
+        if (shot != null) {
+            ImageView image = new ImageView(activity);
+            image.setImageBitmap(shot);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            preview.addView(image, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            preview.addView(new LetterTile(activity, title), new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        View close = iconButton(activity, SlothIcons.Kind.CLOSE, "Close " + title);
+        close.setTag("tab-close");
         close.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 host.close(chip);
             }
         });
-        card.addView(close);
-        card.setContentDescription(title + (chip.isSelected() ? ", current tab" : ""));
+        FrameLayout.LayoutParams closeLp = new FrameLayout.LayoutParams(dp(activity, 48), dp(activity, 48),
+                Gravity.TOP | Gravity.END);
+        preview.addView(close, closeLp);
+        card.addView(preview, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(activity, 112)));
+
+        LinearLayout caption = new LinearLayout(activity);
+        caption.setGravity(Gravity.CENTER_VERTICAL);
+        caption.setPadding(dp(activity, 4), dp(activity, 6), dp(activity, 4), dp(activity, 4));
+        caption.addView(new LetterTile(activity, title), new LinearLayout.LayoutParams(
+                dp(activity, 22), dp(activity, 22)));
+        TextView name = text(activity, title, 14f, true);
+        name.setMaxLines(1);
+        name.setPadding(dp(activity, 8), 0, 0, 0);
+        caption.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(caption);
+        card.setContentDescription(title + (chip.isSelected() ? ", current tab" : "")
+                + ". Swipe sideways to close");
         card.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -204,17 +287,33 @@ final class SlothTabsTray {
         });
         card.setOnTouchListener(new View.OnTouchListener() {
             float downX;
+            float downY;
 
             @Override
             public boolean onTouch(View v, MotionEvent event) {
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
                     downX = event.getX();
+                    downY = event.getY();
+                    return false;
+                }
+                if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    float dx = event.getX() - downX;
+                    if (Math.abs(dx) > dp(activity, 12) && Math.abs(dx) > Math.abs(event.getY() - downY)) {
+                        card.setTranslationX(dx);
+                        card.setAlpha(Math.max(0.35f, 1f - Math.abs(dx) / Math.max(1, card.getWidth())));
+                        return true;
+                    }
                     return false;
                 }
                 if (event.getActionMasked() == MotionEvent.ACTION_UP
-                        && Math.abs(event.getX() - downX) > dp(activity, 72)) {
-                    host.close(chip);
-                    return true;
+                        || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    float dx = card.getTranslationX();
+                    card.setTranslationX(0f);
+                    card.setAlpha(1f);
+                    if (Math.abs(dx) > dp(activity, 72)) {
+                        host.close(chip);
+                        return true;
+                    }
                 }
                 return false;
             }
@@ -222,17 +321,33 @@ final class SlothTabsTray {
         return card;
     }
 
-    private static boolean isPrivate(View chip) {
-        Object tag = chip.getTag();
-        if (tag != null && String.valueOf(tag).toLowerCase(java.util.Locale.UK).contains("private")) {
-            return true;
+    /** A letter tile stands in when the page has no thumbnail or favicon yet. */
+    private static final class LetterTile extends View {
+        private final String letter;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        LetterTile(Activity activity, String title) {
+            super(activity);
+            String trimmed = title == null ? "" : title.trim();
+            letter = trimmed.length() == 0 ? "S" : trimmed.substring(0, 1).toUpperCase(java.util.Locale.UK);
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
-        CharSequence description = chip.getContentDescription();
-        return description != null
-                && description.toString().toLowerCase(java.util.Locale.UK).contains("private");
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            paint.setColor(SlothTheme.card());
+            float r = Math.min(getWidth(), getHeight()) / 2f;
+            canvas.drawRoundRect(new RectF(0, 0, getWidth(), getHeight()), r * 0.4f, r * 0.4f, paint);
+            paint.setColor(SlothTheme.readableAccent());
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(Math.min(getWidth(), getHeight()) * 0.42f);
+            paint.setFakeBoldText(true);
+            float y = getHeight() / 2f - (paint.descent() + paint.ascent()) / 2f;
+            canvas.drawText(letter, getWidth() / 2f, y, paint);
+        }
     }
 
-    private static String titleOf(View chip) {
+    static String titleOf(View chip) {
         if (chip instanceof TextView) {
             CharSequence text = ((TextView) chip).getText();
             if (text != null && text.toString().trim().length() > 0) {
@@ -254,6 +369,17 @@ final class SlothTabsTray {
         return lp;
     }
 
+    static View iconButton(Activity activity, SlothIcons.Kind kind, String label) {
+        FrameLayout button = new FrameLayout(activity);
+        button.setContentDescription(label);
+        button.setClickable(true);
+        button.setFocusable(true);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(activity, 22), dp(activity, 22));
+        lp.gravity = Gravity.CENTER;
+        button.addView(SlothIcons.decorative(activity, kind, 22, SlothTheme.ink()), lp);
+        return button;
+    }
+
     private static TextView text(Activity activity, String value, float size, boolean bold) {
         TextView view = new TextView(activity);
         view.setText(value);
@@ -265,12 +391,12 @@ final class SlothTabsTray {
         return view;
     }
 
-    private static android.graphics.drawable.GradientDrawable fill(Activity activity, int color) {
+    private static android.graphics.drawable.GradientDrawable round(Activity activity, int color, int radius) {
         android.graphics.drawable.GradientDrawable shape =
                 new android.graphics.drawable.GradientDrawable();
-        shape.setCornerRadius(dp(activity, 18));
+        float density = activity == null ? 3f : activity.getResources().getDisplayMetrics().density;
+        shape.setCornerRadius(radius * density);
         shape.setColor(color);
-        shape.setStroke(Math.max(1, dp(activity, 1)), SlothTheme.hairline(0x33));
         return shape;
     }
 

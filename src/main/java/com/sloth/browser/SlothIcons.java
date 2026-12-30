@@ -19,7 +19,7 @@ final class SlothIcons extends View {
 
     /** The controls the bar carries. */
     enum Kind { BACK, FORWARD, RELOAD, PLUS, MENU, CLOSE, LOCK, TABS, SEARCH,
-            HOME, BOOKMARK, CLOCK, DOWNLOAD, CHECK }
+            HOME, BOOKMARK, CLOCK, DOWNLOAD, CHECK, SHARE, SETTINGS, DESKTOP }
 
     private Kind kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -219,6 +219,30 @@ final class SlothIcons extends View {
                 path.lineTo(cx + r * 0.42f, cy + r * 0.42f);
                 path.moveTo(cx + r * 0.42f, cy - r * 0.42f);
                 path.lineTo(cx - r * 0.42f, cy + r * 0.42f);
+                break;
+            }
+            case SHARE: {
+                path.addCircle(cx - r * 0.38f, cy, r * 0.16f, Path.Direction.CW);
+                path.addCircle(cx + r * 0.36f, cy - r * 0.36f, r * 0.16f, Path.Direction.CW);
+                path.addCircle(cx + r * 0.36f, cy + r * 0.36f, r * 0.16f, Path.Direction.CW);
+                path.moveTo(cx - r * 0.22f, cy - r * 0.08f);
+                path.lineTo(cx + r * 0.20f, cy - r * 0.28f);
+                path.moveTo(cx - r * 0.22f, cy + r * 0.08f);
+                path.lineTo(cx + r * 0.20f, cy + r * 0.28f);
+                break;
+            }
+            case SETTINGS: {
+                path.addCircle(cx, cy, r * 0.22f, Path.Direction.CW);
+                path.addCircle(cx, cy, r * 0.52f, Path.Direction.CW);
+                break;
+            }
+            case DESKTOP: {
+                path.addRoundRect(new android.graphics.RectF(cx - r * 0.58f, cy - r * 0.42f,
+                        cx + r * 0.58f, cy + r * 0.22f), r * 0.08f, r * 0.08f, Path.Direction.CW);
+                path.moveTo(cx, cy + r * 0.22f);
+                path.lineTo(cx, cy + r * 0.42f);
+                path.moveTo(cx - r * 0.28f, cy + r * 0.42f);
+                path.lineTo(cx + r * 0.28f, cy + r * 0.42f);
                 break;
             }
             default:

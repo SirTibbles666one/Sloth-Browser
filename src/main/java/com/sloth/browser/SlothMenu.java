@@ -1,6 +1,7 @@
 package com.sloth.browser;
 
 import android.app.Activity;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -10,8 +11,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * The three-dot menu, laid out like Firefox for Android 162 and drawn in Sloth's colours.
- * With the toolbar at the bottom, Back, Forward, Share and Reload sit on the thumb edge.
+ * The three-dot menu. A dimmed scrim covers the page, and the sheet rises with rounded
+ * top corners. Back, Forward, Share and Reload are an icon row at the top.
  */
 final class SlothMenu {
 
@@ -53,7 +54,7 @@ final class SlothMenu {
     static View build(final Activity activity, final Host host) {
         FrameLayout page = new FrameLayout(activity);
         page.setTag("menu-page");
-        page.setBackgroundColor(0x66000000);
+        page.setBackgroundColor(0x99000000);
         page.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -65,40 +66,36 @@ final class SlothMenu {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setTag("menu-panel");
         panel.setClickable(true);
-        panel.setBackgroundColor(SlothTheme.surface());
+        GradientDrawable sheet = new GradientDrawable();
+        sheet.setColor(SlothTheme.surface());
+        float radius = dp(activity, 22);
+        sheet.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        panel.setBackground(sheet);
         int bar = host.toolbarAtBottom() ? dp(activity, 78) : 0;
-        panel.setPadding(dp(activity, 12), dp(activity, 12), dp(activity, 12),
-                dp(activity, 12) + SlothShell.navInset(activity) + bar);
+        panel.setPadding(dp(activity, 8), dp(activity, 10), dp(activity, 8),
+                dp(activity, 8) + SlothShell.navInset(activity) + bar);
 
-        LinearLayout nav = navRow(activity, host);
+        panel.addView(navRow(activity, host));
+
         LinearLayout rest = new LinearLayout(activity);
         rest.setOrientation(LinearLayout.VERTICAL);
-        rest.addView(row(activity, "Bookmark", "Save this page", host, 1));
-        rest.addView(row(activity, "Find in page", "Search this page", host, 2));
-        rest.addView(row(activity, "Desktop site", "Ask for the desktop version", host, 3));
+        rest.addView(row(activity, SlothIcons.Kind.BOOKMARK, "Bookmark", host, 1));
+        rest.addView(row(activity, SlothIcons.Kind.SEARCH, "Find in page", host, 2));
+        rest.addView(row(activity, SlothIcons.Kind.DESKTOP, "Desktop site", host, 3));
         rest.addView(library(activity, host));
-        rest.addView(row(activity, "Tools", "Clock, calculator and notes", host, 4));
-        rest.addView(row(activity, "Settings", "General, privacy and advanced", host, 5));
-        rest.addView(row(activity, "About Sloth", "Version, engine and Android", host, 6));
+        rest.addView(divider(activity));
+        rest.addView(row(activity, SlothIcons.Kind.HOME, "Tools", host, 4));
+        rest.addView(row(activity, SlothIcons.Kind.SETTINGS, "Settings", host, 5));
+        rest.addView(row(activity, SlothIcons.Kind.LOCK, "About Sloth", host, 6));
 
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(rest);
-        if (host.toolbarAtBottom()) {
-            panel.addView(scroll, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-            panel.addView(nav);
-        } else {
-            panel.addView(nav);
-            panel.addView(scroll, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        }
+        panel.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                host.toolbarAtBottom() ? Gravity.BOTTOM : Gravity.TOP);
-        if (!host.toolbarAtBottom()) {
-            lp.topMargin = SlothShell.modalTopPx(activity);
-        }
+                Gravity.BOTTOM);
         page.addView(panel, lp);
         return page;
     }
@@ -107,25 +104,26 @@ final class SlothMenu {
         LinearLayout row = new LinearLayout(activity);
         row.setTag("menu-nav");
         row.setGravity(Gravity.CENTER);
-        row.addView(nav(activity, "Back", new View.OnClickListener() {
+        row.setPadding(0, 0, 0, dp(activity, 4));
+        row.addView(nav(activity, SlothIcons.Kind.BACK, "Back", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 host.back();
             }
         }));
-        row.addView(nav(activity, "Forward", new View.OnClickListener() {
+        row.addView(nav(activity, SlothIcons.Kind.FORWARD, "Forward", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 host.forward();
             }
         }));
-        row.addView(nav(activity, "Share", new View.OnClickListener() {
+        row.addView(nav(activity, SlothIcons.Kind.SHARE, "Share", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 host.share();
             }
         }));
-        row.addView(nav(activity, "Reload", new View.OnClickListener() {
+        row.addView(nav(activity, SlothIcons.Kind.RELOAD, "Reload", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 host.reload();
@@ -134,36 +132,45 @@ final class SlothMenu {
         return row;
     }
 
-    private static View nav(Activity activity, String label, View.OnClickListener click) {
-        TextView view = new TextView(activity);
-        view.setText(label);
-        view.setTextColor(SlothTheme.ink());
-        view.setTextSize(13f);
-        view.setGravity(Gravity.CENTER);
-        view.setContentDescription("Menu " + label);
-        view.setMinHeight(dp(activity, 56));
-        view.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(activity, 56), 1f);
-        view.setLayoutParams(lp);
-        return view;
+    private static View nav(Activity activity, SlothIcons.Kind kind, String label,
+                            View.OnClickListener click) {
+        LinearLayout cell = new LinearLayout(activity);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setGravity(Gravity.CENTER);
+        cell.setContentDescription("Menu " + label);
+        cell.setClickable(true);
+        cell.setFocusable(true);
+        cell.setMinimumHeight(dp(activity, 56));
+        cell.setOnClickListener(click);
+        cell.addView(SlothIcons.decorative(activity, kind, 22, SlothTheme.ink()));
+        TextView caption = new TextView(activity);
+        caption.setText(label);
+        caption.setTextColor(SlothTheme.ink());
+        caption.setTextSize(12f);
+        caption.setGravity(Gravity.CENTER);
+        caption.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        cell.addView(caption);
+        cell.setLayoutParams(new LinearLayout.LayoutParams(0, dp(activity, 64), 1f));
+        return cell;
     }
 
     private static View library(Activity activity, final Host host) {
         LinearLayout row = new LinearLayout(activity);
         row.setTag("menu-library");
-        row.addView(nav(activity, "History", new View.OnClickListener() {
+        row.setPadding(0, dp(activity, 4), 0, dp(activity, 4));
+        row.addView(nav(activity, SlothIcons.Kind.CLOCK, "History", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 host.history();
             }
         }));
-        row.addView(nav(activity, "Bookmarks", new View.OnClickListener() {
+        row.addView(nav(activity, SlothIcons.Kind.BOOKMARK, "Bookmarks", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 host.bookmarks();
             }
         }));
-        row.addView(nav(activity, "Downloads", new View.OnClickListener() {
+        row.addView(nav(activity, SlothIcons.Kind.DOWNLOAD, "Downloads", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 host.downloads();
@@ -172,25 +179,26 @@ final class SlothMenu {
         return row;
     }
 
-    private static View row(Activity activity, final String title, String note, final Host host,
-                            final int which) {
+    private static View row(Activity activity, SlothIcons.Kind kind, final String title,
+                            final Host host, final int which) {
         LinearLayout row = new LinearLayout(activity);
-        row.setOrientation(LinearLayout.VERTICAL);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
         row.setTag("menu-row");
-        row.setPadding(dp(activity, 12), dp(activity, 10), dp(activity, 12), dp(activity, 10));
-        row.setMinimumHeight(dp(activity, 56));
+        row.setPadding(dp(activity, 12), 0, dp(activity, 12), 0);
+        row.setMinimumHeight(dp(activity, 48));
         row.setContentDescription(title);
         row.setClickable(true);
+        row.setFocusable(true);
+        row.addView(SlothIcons.decorative(activity, kind, 22, SlothTheme.ink()),
+                new LinearLayout.LayoutParams(dp(activity, 28), dp(activity, 28)));
         TextView name = new TextView(activity);
         name.setText(title);
         name.setTextColor(SlothTheme.ink());
         name.setTextSize(16f);
+        name.setPadding(dp(activity, 14), 0, 0, 0);
+        name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         row.addView(name);
-        TextView sub = new TextView(activity);
-        sub.setText(note);
-        sub.setTextColor(SlothTheme.muted());
-        sub.setTextSize(12f);
-        row.addView(sub);
         row.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -210,6 +218,19 @@ final class SlothMenu {
             }
         });
         return row;
+    }
+
+    private static View divider(Activity activity) {
+        View line = new View(activity);
+        line.setBackgroundColor(SlothTheme.line());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(activity, 1)));
+        lp.topMargin = dp(activity, 4);
+        lp.bottomMargin = dp(activity, 4);
+        lp.leftMargin = dp(activity, 12);
+        lp.rightMargin = dp(activity, 12);
+        line.setLayoutParams(lp);
+        return line;
     }
 
     private static int dp(Activity activity, int value) {

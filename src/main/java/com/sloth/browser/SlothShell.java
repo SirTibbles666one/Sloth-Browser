@@ -502,6 +502,9 @@ public final class SlothShell {
         stopLoops();
         lookups.clear();
         chromeViews.clear();
+        if (overlay != null && overlay.getParent() instanceof ViewGroup) {
+            ((ViewGroup) overlay.getParent()).removeView(overlay);
+        }
         overlay = null;
         drawer = null;
         dock = null;
@@ -568,6 +571,8 @@ public final class SlothShell {
         overPage = null;
         barTop = null;
         imeInset = 0;
+        toolbarHidden = false;
+        lastScrollY = 0;
         shrunkForKeyboard = false;
         restPx = 0;
         onboardingFinished = false;
@@ -643,6 +648,9 @@ public final class SlothShell {
             // the scene sits behind the whole panel, so the bar and the drawer are the
             // same colour at the join - the seam was the sky showing only under the drawer
             backdropView = new SlothBackdrop(activity);
+            // The scene belongs to the open sheet. Left visible at rest, it paints a
+            // band behind the pill that is wider than the pill.
+            backdropView.setVisibility(View.GONE);
             surface.addView(backdropView, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -1172,7 +1180,7 @@ public final class SlothShell {
         FrameLayout surface = new FrameLayout(activity);
         surface.setTag("surface");
         surface.setClipChildren(true);
-        surface.setClipToOutline(true);
+        surface.setClipToOutline(false);
         // the panel is a thing lying over the page. Paint inside the sheet can only
         // light the sheet, so the lift has to be the system's shadow: that needs an
         // outline to cast around, and this panel has never had one.
@@ -1182,7 +1190,9 @@ public final class SlothShell {
                 outline.setRect(0, 0, view.getWidth(), view.getHeight());
             }
         });
-        surface.setElevation(dp(activity, 10));
+        // At rest the pill casts its own shadow. A shadow on this full-width surface
+        // reads as a strip wider than the pill.
+        surface.setElevation(0);
         // ONE shape, set once: the surface is a slab with the same radius whether it is
         // a bar or a full dashboard. It used to swap between a capsule and a slab as it
         // opened, and a shape that changes halfway is what made it read as two boxes.
@@ -2705,6 +2715,70 @@ public final class SlothShell {
     }
 
     /** Show the dashboard: the menu that used to be the app's drawer is this now. */
+    static android.graphics.Bitmap capturePage(Activity activity) {
+        try {
+            View page = SlothCover.page(activity);
+            if (page == null) {
+                return null;
+            }
+            Object result = call(page, "capturePixels", new Class<?>[0], new Object[0]);
+            if (result instanceof android.graphics.Bitmap) {
+                return (android.graphics.Bitmap) result;
+            }
+        } catch (Throwable t) {
+            SlothLog.swallow("SlothShell.capturePage", t);
+        }
+        return null;
+    }
+
+    static boolean isPrivateTab(Activity activity, View chip) {
+        if (chip != null) {
+            Object tag = chip.getTag();
+            if (mentionsPrivate(tag == null ? null : String.valueOf(tag))
+                    || mentionsPrivate(chip.getContentDescription() == null
+                    ? null : chip.getContentDescription().toString())) {
+                return true;
+            }
+            if (chip instanceof android.widget.TextView
+                    && mentionsPrivate(String.valueOf(((android.widget.TextView) chip).getText()))) {
+                return true;
+            }
+            try {
+                Object flag = call(chip, "isPrivate", new Class<?>[0], new Object[0]);
+                if (Boolean.TRUE.equals(flag)) {
+                    return true;
+                }
+            } catch (Throwable ignored) {
+                SlothLog.swallow("SlothShell.isPrivateTab", ignored);
+            }
+        }
+        try {
+            Object mode = call(activity, "isPrivate", new Class<?>[0], new Object[0]);
+            if (Boolean.TRUE.equals(mode)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+            SlothLog.swallow("SlothShell.isPrivateTab", ignored);
+        }
+        try {
+            Object session = SlothFind.session(activity);
+            Object settings = session == null ? null
+                    : call(session, "getSettings", new Class<?>[0], new Object[0]);
+            Object flag = settings == null ? null
+                    : call(settings, "getUsePrivateMode", new Class<?>[0], new Object[0]);
+            if (Boolean.TRUE.equals(flag)) {
+                return true;
+            }
+        } catch (Throwable ignored) {
+            SlothLog.swallow("SlothShell.isPrivateTab", ignored);
+        }
+        return false;
+    }
+
+    private static boolean mentionsPrivate(String text) {
+        return text != null && text.toLowerCase(java.util.Locale.UK).contains("private");
+    }
+
     static void openSearchPage(final Activity activity) {
         showLayer(activity, searchPage, "search", new Runnable() {
             @Override
@@ -2731,6 +2805,17 @@ public final class SlothShell {
             }
         });
         if (tabsTray != null) {
+            ViewGroup strip = resolveStrip(activity);
+            boolean priv = false;
+            if (strip != null) {
+                for (int i = 0; i < strip.getChildCount(); i++) {
+                    View chip = strip.getChildAt(i);
+                    if (chip.isSelected() && isPrivateTab(activity, chip)) {
+                        priv = true;
+                    }
+                }
+            }
+            SlothTabsTray.showPage(priv);
             SlothTabsTray.fill(activity, tabsTray, trayHost(activity));
         }
         syncBrowsingChrome();
@@ -2829,6 +2914,18 @@ public final class SlothShell {
             }
 
             @Override
+            public String engine() {
+                try {
+                    Object name = call(activity, "searchName", new Class<?>[0], new Object[0]);
+                    if (name != null && String.valueOf(name).trim().length() > 0) {
+                        return String.valueOf(name).trim();
+                    }
+                } catch (Throwable ignored) {
+                    SlothLog.swallow("SlothShell.engine", ignored);
+                }
+                return "the search engine";
+            }
+
             public java.util.List<String[]> tabs() {
                 java.util.ArrayList<String[]> out = new java.util.ArrayList<>();
                 ViewGroup strip = resolveStrip(activity);
@@ -2903,6 +3000,19 @@ public final class SlothShell {
             @Override
             public void dismiss() {
                 SlothPages.closeTop();
+            }
+
+            @Override
+            public android.graphics.Bitmap thumbnail(View chip) {
+                if (chip == null || !chip.isSelected()) {
+                    return null;
+                }
+                return capturePage(activity);
+            }
+
+            @Override
+            public boolean privateTab(View chip) {
+                return isPrivateTab(activity, chip);
             }
         };
     }
@@ -3025,6 +3135,11 @@ public final class SlothShell {
             public void diagnostics() {
                 SlothPages.closeTop();
                 openDiagPage(activity);
+            }
+
+            @Override
+            public void note(String message) {
+                android.widget.Toast.makeText(activity, message, android.widget.Toast.LENGTH_LONG).show();
             }
         };
     }
@@ -3312,6 +3427,8 @@ public final class SlothShell {
 
     /** Cached, because alignPageToBar asks on every frame of a drag. */
     private static Boolean overPage;
+    private static boolean toolbarHidden;
+    private static int lastScrollY;
     /** True when the interactive pill sits at the top. Default is the bottom pill. */
     private static Boolean barTop;
 
@@ -3326,6 +3443,39 @@ public final class SlothShell {
             }
         }
         return barTop;
+    }
+
+    /** Page scroll from the engine: down hides the toolbar, up brings it back. */
+    static void notePageScroll(int y) {
+        Activity activity = owner;
+        if (activity == null || surfaceView == null) {
+            return;
+        }
+        int dy = y - lastScrollY;
+        lastScrollY = y;
+        if (dy > dp(activity, 12)) {
+            setToolbarHidden(activity, true);
+        } else if (dy < -dp(activity, 8) || y <= dp(activity, 4)) {
+            setToolbarHidden(activity, false);
+        }
+    }
+
+    static void setToolbarHidden(Activity activity, boolean hidden) {
+        if (surfaceView == null || toolbarHidden == hidden) {
+            return;
+        }
+        if (hidden && drawer != null && drawer.getLayoutParams() != null
+                && drawer.getLayoutParams().height > 0) {
+            return;
+        }
+        toolbarHidden = hidden;
+        float away = hidden ? (barAtTop(activity) ? -surfaceBarPx : surfaceBarPx) : 0f;
+        surfaceView.animate().translationY(away).setDuration(160).start();
+        alignPageToBar(activity, 0, false);
+    }
+
+    static boolean toolbarHiddenForTest() {
+        return toolbarHidden;
     }
 
     static String barPositionLabel(Activity activity) {
@@ -3407,13 +3557,14 @@ public final class SlothShell {
         }
         int top;
         int bottom;
+        // The pill floats over the page. Padding the page away from it left a band
+        // wider than the pill, in a different colour from the page.
+        int lift = imeInset > navInset(activity) ? imeInset : 0;
+        top = statusInset;
         if (barAtTop(activity)) {
-            top = surfaceBarPx > 0 ? surfaceBarPx : statusInset + dp(activity, 70);
             bottom = navInset(activity) + Math.max(0, drawerHeight);
         } else {
-            top = statusInset;
-            int lift = imeInset > navInset(activity) ? imeInset : 0;
-            bottom = surfaceBarPx + Math.max(0, drawerHeight) + lift;
+            bottom = navInset(activity) + Math.max(0, drawerHeight) + lift;
         }
         if (live) {
             // a padding write every frame resizes GeckoView; the sheet covers the page
@@ -3450,6 +3601,10 @@ public final class SlothShell {
         }
         unionOpen = open;
         // the floating pill keeps its own fill whether the sheet is shut or open
+        if (surfaceView != null && owner != null) {
+            surfaceView.setElevation(open ? dp(owner, 10) : 0);
+            surfaceView.setClipToOutline(open);
+        }
     }
 
 
@@ -3533,6 +3688,7 @@ public final class SlothShell {
         }
         // and the scene slides as the sheet comes out, so the sheet is in front of it
         if (backdropView != null) {
+            backdropView.setVisibility(h > 0 ? View.VISIBLE : View.GONE);
             backdropView.setDepth(h / (float) Math.max(1, expandedPx));
             // the content ends where the board does, or where the drawer does if it is shorter
             int shown = measuredContentH > 0 ? Math.min(h, measuredContentH) : h;

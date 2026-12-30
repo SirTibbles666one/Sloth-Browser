@@ -5834,20 +5834,14 @@ public class SlothShellTest {
         TestActivity activity = build();
         SlothShell.own(activity);
         settle();
+        View pill = findByViewTag(overlayOf(activity), "bar");
+        assertNotNull(pill);
+        View face = pill.getParent() instanceof View ? (View) pill.getParent() : pill;
+        assertTrue("the pill asks for elevation: " + face.getElevation(),
+                face.getElevation() > 0 || pill.getElevation() > 0);
         View surface = findByViewTag(overlayOf(activity), "surface");
-        assertNotNull(surface);
-        assertTrue("the panel asks for elevation: " + surface.getElevation(),
-                surface.getElevation() > 0);
-
-        // an outline is what the system draws the shadow around; without one, elevation
-        // is a number with nothing to cast it
-        android.graphics.Outline outline = new android.graphics.Outline();
-        android.view.ViewOutlineProvider provider = surface.getOutlineProvider();
-        assertNotNull("the panel has an outline provider", provider);
-        surface.layout(0, 0, 1080, 640);
-        provider.getOutline(surface, outline);
-        assertTrue("and it covers the panel", outline.getRect(
-                new android.graphics.Rect()));
+        assertEquals("the full-width surface stays flat, so it is not a strip behind the pill",
+                0f, surface.getElevation(), 0.01f);
     }
 
     @Test
@@ -8168,6 +8162,40 @@ public class SlothShellTest {
         assertNotNull(findChip(tray, "Private"));
         assertNotNull(findChip(tray, "Docs"));
         assertNotNull(findByViewTag(tray, "tabs-new"));
+        assertNotNull("each card has a close mark", findByViewTag(tray, "tab-close"));
+    }
+
+    @Test
+    public void aPrivateTabShowsOnThePrivateSwitch() {
+        TestActivity activity = build();
+        addTabs(activity, "Docs");
+        android.widget.TextView secret = new android.widget.TextView(activity);
+        secret.setText("Secret");
+        secret.setTag("tab");
+        secret.setContentDescription("Private tab");
+        activity.binding.slotTabs.addView(secret);
+        SlothShell.own(activity);
+        settle();
+        findByViewTag(overlayOf(activity), "tab-count").performClick();
+        settle();
+        View tray = findByViewTag(overlayOf(activity), "tabs-tray");
+        assertNull("a private tab stays off the Normal page", findChip(tray, "Secret"));
+        findByViewTag(tray, "tabs-private").performClick();
+        settle();
+        assertNotNull("Private shows the private tab", findChip(tray, "Secret"));
+        assertNull(findChip(tray, "Docs"));
+    }
+
+    @Test
+    public void scrollingDownHidesTheToolbarAndScrollingUpShowsIt() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        SlothShell.notePageScroll(0);
+        SlothShell.notePageScroll(80);
+        assertTrue(SlothShell.toolbarHiddenForTest());
+        SlothShell.notePageScroll(20);
+        assertFalse(SlothShell.toolbarHiddenForTest());
     }
 
     @Test
@@ -8204,6 +8232,25 @@ public class SlothShellTest {
         SlothShell.openAbout(activity);
         settle();
         shoot(activity, new java.io.File(dir, "firefox-about.png"));
+        SlothShell.backOneLayer(activity);
+        SlothTheme.select(activity, 3);
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "firefox-toolbar-light.png"));
+        findByViewTag(overlayOf(activity), "bar-menu").performClick();
+        settle();
+        shoot(activity, new java.io.File(dir, "firefox-menu-light.png"));
+        SlothShell.backOneLayer(activity);
+        SlothTheme.select(activity, 0);
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", true).commit();
+        SlothShell.releaseShellForTest();
+        SlothShell.own(activity);
+        settle();
+        shoot(activity, new java.io.File(dir, "firefox-toolbar-top.png"));
+        activity.getSharedPreferences(SlothShell.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("barAtTop", false).commit();
         SlothShell.testNavInset = -1;
     }
 }
