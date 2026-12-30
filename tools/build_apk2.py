@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Rebuild the shipped 1091 APK as 1092 with a replaced classes4.dex + classes5.dex."""
+"""Rebuild the base APK with device DNS by default and replaced classes4.dex + classes5.dex."""
 import sys
 import zipfile
 from pathlib import Path
+
+import dns_default
 
 SRC = Path(sys.argv[1])
 DST = Path(sys.argv[2])
@@ -31,12 +33,16 @@ def patch_manifest(data):
 def main():
     src = zipfile.ZipFile(SRC)
     names = set(src.namelist())
+    if "classes2.dex" not in names:
+        raise SystemExit("base APK has no classes2.dex: cannot set the default DNS mode")
     DST.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(DST, "w") as out:
         for info in src.infolist():
             data = src.read(info.filename)
             if info.filename == "AndroidManifest.xml":
                 data = patch_manifest(data)
+            elif info.filename == "classes2.dex":
+                data = dns_default.patch(data)
             elif info.filename == "classes4.dex":
                 data = DEX4.read_bytes()
             elif info.filename == "classes5.dex":

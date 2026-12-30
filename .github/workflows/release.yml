@@ -9,7 +9,7 @@ name: release
 #   RELEASE_KEY_PASSWORD    its key password
 #   RELEASES_TOKEN          a fine-grained token with Contents: read and write on
 #                           SirTibbles666one/Sloth-Browser-releases, and nothing else
-# The certificate must be 3d38d907...d0a947af; the ship gate refuses anything else.
+# The certificate must be b29c6c7f...b2becab6; the ship gate refuses anything else.
 on:
   workflow_dispatch:
     inputs:
@@ -119,7 +119,7 @@ jobs:
           LATEST: ${{ inputs.latest }}
         run: |
           sum=$(sha256sum "$RUNNER_TEMP/out/SlothBrowser-$VERSION.apk" | cut -d' ' -f1)
-          body="${NOTES:-Built from ${GITHUB_SHA::7}.}"$'\n\n'"sha256 $sum"$'\n'"Signed with 3d38d907...d0a947af. Install over the previous build; do not uninstall."
+          body="${NOTES:-Built from ${GITHUB_SHA::7}.}"$'\n\n'"sha256 $sum"$'\n'"Signed with b29c6c7f...b2becab6. Install over the previous build; do not uninstall."
           gh release create "$VERSION" -R "$RELEASES_REPO" --title "$VERSION" --notes "$body" \
             --latest="$LATEST" \
             "$RUNNER_TEMP/out/SlothBrowser-$VERSION.apk" "$RUNNER_TEMP/out/version.json"
