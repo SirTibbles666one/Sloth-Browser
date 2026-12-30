@@ -138,6 +138,12 @@ public class SlothShellTest {
         public void go(String uri) {
             lastGo = uri;
         }
+
+        public boolean privateMode;
+
+        public boolean isPrivate() {
+            return privateMode;
+        }
     }
 
     private static final class Counter implements View.OnClickListener {
@@ -6283,6 +6289,7 @@ public class SlothShellTest {
         org.mozilla.geckoview.GeckoView page = new org.mozilla.geckoview.GeckoView(activity);
         org.mozilla.geckoview.GeckoSession session = new org.mozilla.geckoview.GeckoSession();
         page.setSession(session);
+        activity.attachPage(page);
         ViewGroup window = activity.findViewById(android.R.id.content);
         ((ViewGroup) window.getChildAt(0)).addView(page);
         return session;
@@ -8187,6 +8194,49 @@ public class SlothShellTest {
     }
 
     @Test
+    public void aKeyboardChangeGrowsAShortenedDrawerOnlyToItsSeat() throws Exception {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        driveHeight(activity, peekHeight(activity));
+        settle();
+        keyboard(activity, px(351));
+        settle();
+        int shortened = drawerOf(activity).getLayoutParams().height;
+        keyboard(activity, px(260));
+        settle();
+        int after = drawerOf(activity).getLayoutParams().height;
+        assertTrue("the strip stayed a strip, not the full sheet: " + after
+                        + " shortened " + shortened,
+                after > 0 && after < fullSeat(activity));
+        assertTrue("height " + after + " peek " + peekHeight(activity),
+                after <= peekHeight(activity) + px(8));
+    }
+
+    @Test
+    public void closeAllClosesTabsThatHaveNoCloseTag() {
+        TestActivity activity = build();
+        addTabs(activity, "Docs", "Mail");
+        final int[] closed = {0};
+        for (int i = 0; i < activity.binding.slotTabs.getChildCount(); i++) {
+            activity.binding.slotTabs.getChildAt(i).setOnLongClickListener(new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    closed[0]++;
+                    return true;
+                }
+            });
+        }
+        SlothShell.own(activity);
+        settle();
+        findByViewTag(overlayOf(activity), "tab-count").performClick();
+        settle();
+        findByViewTag(overlayOf(activity), "tabs-close-all").performClick();
+        settle();
+        assertEquals("each tab without a close tag is long-pressed", 2, closed[0]);
+    }
+
+    @Test
     public void scrollingDownHidesTheToolbarAndScrollingUpShowsIt() {
         TestActivity activity = build();
         SlothShell.own(activity);
@@ -8196,6 +8246,179 @@ public class SlothShellTest {
         assertTrue(SlothShell.toolbarHiddenForTest());
         SlothShell.notePageScroll(20);
         assertFalse(SlothShell.toolbarHiddenForTest());
+    }
+
+    @Test
+    public void aBlankHomePageClearsTheToolbar() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        View home = findByViewTag(overlayOf(activity), "home-page");
+        assertNotNull(home);
+        assertEquals(View.VISIBLE, home.getVisibility());
+        View body = findByViewTag(home, "home-body");
+        assertNotNull(body);
+        assertTrue(body.getPaddingTop() >= SlothShell.topChromePx(activity));
+        assertTrue(body.getPaddingBottom() >= SlothShell.bottomChromePx(activity));
+    }
+
+    @Test
+    public void findOnABlankPageIsNotCoveredByHome() {
+        TestActivity activity = build();
+        SlothShell.own(activity);
+        settle();
+        SlothShell.openFind(activity);
+        settle();
+        View home = findByViewTag(overlayOf(activity), "home-page");
+        assertEquals(View.VISIBLE, findByViewTag(overlayOf(activity), "find-bar").getVisibility());
+        assertTrue(home == null || home.getVisibility() != View.VISIBLE);
+        SlothShell.refreshForTest(activity);
+        settle();
+        home = findByViewTag(overlayOf(activity), "home-page");
+        assertTrue("home stayed away while find is open",
+                home == null || home.getVisibility() != View.VISIBLE);
+    }
+
+    @Test
+    public void choosingAnOpenTabSwitchesToIt() {
+        TestActivity activity = build();
+        addTabs(activity, "Docs", "Mail");
+        activity.binding.urlBar.setText("https://example.org");
+        SlothShell.own(activity);
+        settle();
+        final int[] picked = { -1 };
+        for (int i = 0; i < activity.binding.slotTabs.getChildCount(); i++) {
+            final int index = i;
+            activity.binding.slotTabs.getChildAt(i).setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    picked[0] = index;
+                }
+            });
+        }
+        SlothShell.openSearchPage(activity);
+        settle();
+        android.widget.EditText field = (android.widget.EditText)
+                findByViewTag(overlayOf(activity), "search-field");
+        field.setText("Mail");
+        settle();
+        View mail = null;
+        View search = findByViewTag(overlayOf(activity), "search-page");
+        java.util.ArrayDeque<View> queue = new java.util.ArrayDeque<>();
+        queue.add(search);
+        while (!queue.isEmpty()) {
+            View view = queue.removeFirst();
+            if ("Open tabs: Mail".contentEquals(String.valueOf(view.getContentDescription()))) {
+                mail = view;
+                break;
+            }
+            if (view instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) view;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    queue.add(group.getChildAt(i));
+                }
+            }
+        }
+        assertNotNull(mail);
+        mail.performClick();
+        settle();
+        assertEquals(1, picked[0]);
+        assertNull(activity.lastGo);
+    }
+
+    @Test
+    public void aPrivateSessionLeavesOtherTabsOnNormal() {
+        TestActivity activity = build();
+        addTabs(activity, "Docs", "Mail");
+        activity.privateMode = true;
+        SlothShell.own(activity);
+        settle();
+        findByViewTag(overlayOf(activity), "tab-count").performClick();
+        settle();
+        View tray = findByViewTag(overlayOf(activity), "tabs-tray");
+        findByViewTag(tray, "tabs-normal").performClick();
+        settle();
+        assertNotNull("Mail is not the current tab, so it stays Normal", findChip(tray, "Mail"));
+        assertNull(findChip(tray, "Docs"));
+    }
+
+    @Test
+    public void aTitleContainingPrivateStaysOnNormal() {
+        TestActivity activity = build();
+        addTabs(activity, "Private equity notes");
+        SlothShell.own(activity);
+        settle();
+        findByViewTag(overlayOf(activity), "tab-count").performClick();
+        settle();
+        View tray = findByViewTag(overlayOf(activity), "tabs-tray");
+        assertNotNull(findChip(tray, "Private equity notes"));
+    }
+
+    @Test
+    public void findKeepsTheToolbarWhenThePageScrolls() {
+        TestActivity activity = build();
+        activity.binding.urlBar.setText("https://example.org");
+        SlothShell.own(activity);
+        settle();
+        SlothShell.openFind(activity);
+        settle();
+        SlothShell.notePageScroll(0);
+        SlothShell.notePageScroll(80);
+        assertFalse(SlothShell.toolbarHiddenForTest());
+        SlothShell.closeFind(activity);
+        settle();
+        assertFalse(SlothShell.toolbarHiddenForTest());
+        View surface = findByViewTag(overlayOf(activity), "surface");
+        assertEquals(0f, surface.getTranslationY(), 0.01f);
+    }
+
+    @Test
+    public void aBackgroundTabScrollDoesNotHideTheToolbar() {
+        TestActivity activity = build();
+        activity.binding.urlBar.setText("https://example.org");
+        org.mozilla.geckoview.GeckoSession current = pageWithSession(activity);
+        SlothShell.own(activity);
+        settle();
+        SlothShell.notePageScroll(current, 0);
+        SlothShell.notePageScroll(new org.mozilla.geckoview.GeckoSession(), 120);
+        assertFalse(SlothShell.toolbarHiddenForTest());
+        SlothShell.notePageScroll(current, 80);
+        assertTrue(SlothShell.toolbarHiddenForTest());
+    }
+
+    @Test
+    public void theCurrentTabGetsAPageThumbnail() {
+        TestActivity activity = build();
+        addTabs(activity, "Docs");
+        activity.binding.urlBar.setText("https://example.org");
+        pageWithSession(activity);
+        SlothShell.own(activity);
+        settle();
+        findByViewTag(overlayOf(activity), "tab-count").performClick();
+        settle();
+        View tray = findByViewTag(overlayOf(activity), "tabs-tray");
+        assertNotNull("the current card shows the page, not only a letter tile",
+                findByViewTag(tray, "tab-shot"));
+    }
+
+    @Test
+    public void theEngineIsToldHowMuchThePillCovers() {
+        TestActivity activity = build();
+        activity.binding.urlBar.setText("https://example.org");
+        pageWithSession(activity);
+        SlothShell.own(activity);
+        settle();
+        org.mozilla.geckoview.GeckoView page = null;
+        View found = SlothCover.page(activity);
+        if (found instanceof org.mozilla.geckoview.GeckoView) {
+            page = (org.mozilla.geckoview.GeckoView) found;
+        }
+        assertNotNull(page);
+        assertTrue("bottom fixed elements clear the pill",
+                page.verticalClippingForTest() > SlothShell.navInset(activity));
+        View appRoot = ((ViewGroup) activity.findViewById(android.R.id.content)).getChildAt(0);
+        assertEquals("the page still draws behind the pill",
+                SlothShell.statusForTest(), appRoot.getPaddingTop());
     }
 
     @Test

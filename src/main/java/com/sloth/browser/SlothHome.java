@@ -28,7 +28,10 @@ final class SlothHome {
         LinearLayout column = new LinearLayout(activity);
         column.setOrientation(LinearLayout.VERTICAL);
         column.setTag("home-body");
-        column.setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 16));
+        column.setPadding(dp(activity, 18),
+                dp(activity, 16) + SlothShell.topChromePx(activity),
+                dp(activity, 18),
+                dp(activity, 16) + SlothShell.bottomChromePx(activity));
         ScrollView scroll = new ScrollView(activity);
         scroll.addView(column);
         page.addView(scroll, new FrameLayout.LayoutParams(

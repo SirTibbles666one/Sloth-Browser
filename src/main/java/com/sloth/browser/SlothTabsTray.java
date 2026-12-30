@@ -245,6 +245,7 @@ final class SlothTabsTray {
         if (shot != null) {
             ImageView image = new ImageView(activity);
             image.setImageBitmap(shot);
+            image.setTag("tab-shot");
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
             image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             preview.addView(image, new FrameLayout.LayoutParams(

@@ -84,6 +84,7 @@ final class SlothLoad {
         attachScroll(session);
         if (session != null && session != showing.get()) {
             showing = new WeakReference<>(session);
+            SlothShell.notePageSession();
             tell(session);
         }
         return wrapped;
@@ -268,7 +269,7 @@ final class SlothLoad {
                             if ("onScrollChanged".equals(method.getName()) && args != null
                                     && args.length > 2 && args[2] instanceof Integer
                                     && owner.get() != null) {
-                                SlothShell.notePageScroll((Integer) args[2]);
+                                SlothShell.notePageScroll(owner.get(), (Integer) args[2]);
                             }
                             if (forwardTo == null) {
                                 return null;
